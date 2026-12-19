@@ -19,8 +19,8 @@ KlarDocs helps international students in Linz understand Austrian paperwork and 
 1. User selects or takes an image.
 2. Browser resizes it to at most 1400 pixels on the long side and encodes JPEG.
 3. Browser posts the image to `POST /api/scan`.
-4. Vite middleware sends image to OpenAI vision (`gpt-4o-mini`) with server-side `OPENAI_API_KEY`.
-5. The model returns document fields plus exact printed text for the title, issuer and checklist heading/last item. In parallel, local Tesseract OCR (`tesseract.js`, German data bundled in `node_modules`, no image leaves the machine for this step) reads word and line positions. `evidence.js` places boxes on OCR words matching each date (every occurrence, including stamps) and lines matching the quoted text. The model never supplies coordinates.
+4. The scan endpoint (`scan.js`; Vite middleware in dev, `api/scan.js` on Vercel) sends image to OpenAI vision (`gpt-4o-mini`) with server-side `OPENAI_API_KEY`.
+5. The model returns document fields plus exact printed text for the title, issuer and checklist heading/last item. In parallel, local Tesseract OCR (`tesseract.js`, German data bundled in `node_modules`, runs on the scan server rather than a third-party service) reads word and line positions. `evidence.js` places boxes on OCR words matching each date (every occurrence, including stamps) and lines matching the quoted text. The model never supplies coordinates.
 6. A Meldezettel is forced to have no expiry or action deadline. “Report a move within three days” is conditional guidance, not a document due date.
 7. Review screen shows summary/action, editable fields, source image, highlight boxes, and a “What to prepare” list when required documents exist.
 8. For scans and samples, a date field appears only when that date was found; otherwise the review says “No dates were found on this document” (or names the missing one) and offers “+ Add an expiry date” / “+ Add an action deadline”. Manual entry shows expiry and offers the deadline button.
@@ -95,7 +95,7 @@ Persistence key: `localStorage.docs`. There is no backend image retention. Brows
 - `src.jsx`: React app, samples, dashboard, scan/manual review, source previews, local storage.
 - `lib.js`: pure helpers — record normalization, countdowns, ICS text. Tested by `lib.test.js` (`npm test`).
 - `style.css`: responsive layout and visual system.
-- `vite.config.js`: Vite config and development-only scan middleware (OpenAI read + local OCR).
+- `scan.js`: scan logic (OpenAI read + local OCR), used by `vite.config.js` (dev middleware) and `api/scan.js` (Vercel function; `vercel.json` bundles OCR data).
 - `evidence.js`: matches extracted dates/text to OCR positions to build evidence boxes.
 - `index.html`: client entry point.
 - `.env.example`: API-key template. `.env` is ignored by Git.
@@ -118,4 +118,4 @@ Open the local URL printed by Vite (default `http://127.0.0.1:5173/`). Restart V
 - Highlights only appear where OCR finds the matching text; a checklist box needs both its heading and last item found.
 - Browser `localStorage` may fill when many source images are saved; the app then shows an error and keeps the review open instead of losing the record.
 - Sample previews are rendered HTML, not original scans.
-- No production authentication, database, deployment workflow, or formal accessibility audit. `/api/scan` exists only in the Vite dev server, so `npm run build` output cannot scan.
+- No production authentication, database, or formal accessibility audit. Deployed on Vercel at https://klardocs-omega.vercel.app.

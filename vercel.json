@@ -1,0 +1,7 @@
+{
+  "functions": {
+    "api/scan.js": {
+      "includeFiles": "node_modules/{@tesseract.js-data/deu/4.0.0_best_int,tesseract.js/src,tesseract.js-core}/**"
+    }
+  }
+}
