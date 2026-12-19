@@ -108,7 +108,7 @@ Persistence: Upstash Redis. `user:<name>` holds email, verified flag, the scrypt
 - `index.html`: client entry point.
 - `vault.js`: browser-side key derivation and AES-GCM encryption (tested by `vault.test.js`).
 - `auth.js`, `db.js`, `mail.js`: accounts, email tokens, key escrow, signed session cookie, rate limits, Upstash REST client, Resend mailer.
-- `public/privacy.html`: privacy policy (operator: Redwan Alam Bishal; privacy contact email still to fill in).
+- `public/privacy.html`: privacy policy (operator: Redwan Alam Bishal, contact hello@devbishal.com).
 - `api/session.js`, `api/docs.js`, `api/scan.js`: endpoints (tested by `api.test.js` against an in-memory Redis).
 - `.env.example`: env template (`AUTH_SECRET`, Upstash URL/token). `.env` is ignored by Git.
 
