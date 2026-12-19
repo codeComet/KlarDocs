@@ -217,3 +217,9 @@ input[type=checkbox] { accent-color: var(--plum); }
 .masthead-actions { align-items: center; }
 button.signout { min-height: 34px; padding: 6px 12px; font-size: 13px; background: transparent; border-color: #ffffff40; color: #fff; }
 button.signout:hover { background: #ffffff1a; }
+.login .chips { margin: 0; }
+.form label.check { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; }
+.form label.check input { width: auto; margin-top: 3px; }
+.help.center { text-align: center; margin: 4px 0 0; }
+button.link.inline { display: inline; min-height: 0; padding: 0; }
+.help a { color: var(--plum-2); font-weight: 600; }

@@ -8,9 +8,9 @@ KlarDocs helps international students in Linz understand Austrian paperwork and 
 
 - Primary user: international student at JKU Linz.
 - Interface language: English. German titles stay visible as reference.
-- Local, single-user demo. No login, database, cloud document storage, authority submissions, payments, or chat assistant.
-- Privacy note shown in app: “Demo mode: sample documents only. Do not upload a real passport or residence permit.”
-- Uploaded images are sent to OpenAI for vision processing. Saved, resized source previews stay in this browser’s local storage; KlarDocs has no image server storage.
+- Multi-user: open sign-up with username + password. No authority submissions, payments, or chat assistant.
+- End-to-end encryption: the browser derives a login key and an AES-GCM key from the password (PBKDF2-SHA256, 600k rounds, salt = username). Documents, source images and settings (including the user's AI key) are encrypted client-side; the server stores only ciphertext. No password recovery; sign-up requires acknowledging this.
+- Bring your own key: each user picks OpenAI, Google Gemini or Anthropic Claude in Settings and pastes their own key (help text links to each provider's key page). Uploaded images and the key pass through `/api/scan` to the provider and OCR, and are never stored or logged.
 
 ## Main flows
 
@@ -19,14 +19,14 @@ KlarDocs helps international students in Linz understand Austrian paperwork and 
 1. User selects or takes an image.
 2. Browser resizes it to at most 1400 pixels on the long side and encodes JPEG.
 3. Browser posts the image to `POST /api/scan`.
-4. The scan endpoint (`scan.js`; Vite middleware in dev, `api/scan.js` on Vercel) sends image to OpenAI vision (`gpt-4o-mini`) with server-side `OPENAI_API_KEY`.
+4. The scan endpoint (`scan.js`; Vite middleware in dev, `api/scan.js` on Vercel) sends the image to the user's chosen provider with the user's own key (`MODELS` in `scan.js`: `gpt-4o-mini`, `gemini-3.5-flash-lite`, `claude-opus-5-5`). Provider errors map to plain messages (bad key, rate limit/credit, timeout) and never to our own 401.
 5. The model returns document fields plus exact printed text for the title, issuer and checklist heading/last item. In parallel, local Tesseract OCR (`tesseract.js`, German data bundled in `node_modules`, runs on the scan server rather than a third-party service) reads word and line positions. `evidence.js` places boxes on OCR words matching each date (every occurrence, including stamps) and lines matching the quoted text. The model never supplies coordinates.
 6. A Meldezettel is forced to have no expiry or action deadline. “Report a move within three days” is conditional guidance, not a document due date.
 7. Review screen shows summary/action, editable fields, source image, highlight boxes, and a “What to prepare” list when required documents exist.
 8. For scans and samples, a date field appears only when that date was found; otherwise the review says “No dates were found on this document” (or names the missing one) and offers “+ Add an expiry date” / “+ Add an action deadline”. Manual entry shows expiry and offers the deadline button.
    Cards show only the date tiles that exist, or “No dates on this document”.
 9. Expiry field is labeled “Expiry date — valid through.” Help text defines it as the last day the document or cover remains valid; leave blank when no expiry is stated.
-10. Nothing saves until user selects “Save document.” Save stores metadata, compressed source image, and evidence boxes in `localStorage`.
+10. Nothing saves until user selects “Save document.” Save encrypts metadata and evidence boxes (one record) and the compressed source image (separate record, fetched lazily for previews) and uploads them via `/api/docs`.
 11. When action deadline or expiry exists, the app asks whether to download a calendar reminder. No reminder is made unless user selects a reminder option.
 12. Errors and timeouts show an actionable message, not a blank screen.
 
@@ -39,7 +39,7 @@ KlarDocs helps international students in Linz understand Austrian paperwork and 
 
 ### Built-in samples
 
-Five fictional sample records cover residence permit, insurance, enrolment, Meldezettel, and rental contract. Sample buttons open the same review screen; “Load all 5 samples” adds samples while keeping user-saved documents; “Reset demo” (after confirmation) clears `docs` from local storage.
+Five fictional sample records cover residence permit, insurance, enrolment, Meldezettel, and rental contract. Sample buttons open the same review screen; “Load all 5 samples” adds samples while keeping user-saved documents. Samples work without an AI key.
 
 The sample section sits after saved document categories. First sample is visually emphasized. Samples work without an API key.
 
@@ -62,7 +62,7 @@ Saved document records include:
 - `evidence_boxes`: optional array of `{field,label,x,y,width,height}` with normalized 0–1000 coordinates.
 - Optional sample marker.
 
-Persistence key: `localStorage.docs`. There is no backend image retention. Browser storage has a size limit; source images are compressed to reduce quota risk. Older saved records may not include source images or evidence boxes.
+Persistence: Upstash Redis. `user:<name>` holds a scrypt hash of the login key; `docs:<name>` is a hash of id → ciphertext (id `settings` holds encrypted settings); `img:<name>:<id>` holds the encrypted source image. Limits: 500 documents, 100 KB per record, 3 MB per image. The browser keeps the encryption key in `localStorage.kd_key` until sign-out so reloads don't ask for the password. Rate limits: 5 sign-ups/hour and 20 logins/15 min per IP, 50 logins/hour per user, 60 scans/hour per user.
 
 ## Dashboard behavior
 
@@ -95,27 +95,30 @@ Persistence key: `localStorage.docs`. There is no backend image retention. Brows
 - `src.jsx`: React app, samples, dashboard, scan/manual review, source previews, local storage.
 - `lib.js`: pure helpers — record normalization, countdowns, ICS text. Tested by `lib.test.js` (`npm test`).
 - `style.css`: responsive layout and visual system.
-- `scan.js`: scan logic (OpenAI read + local OCR), used by `vite.config.js` (dev middleware) and `api/scan.js` (Vercel function; `vercel.json` bundles OCR data).
+- `scan.js`: scan logic (provider read + local OCR), used by `vite.config.js` (dev middleware) and `api/scan.js` (Vercel function; `vercel.json` bundles OCR data).
 - `evidence.js`: matches extracted dates/text to OCR positions to build evidence boxes.
 - `index.html`: client entry point.
-- `.env.example`: API-key template. `.env` is ignored by Git.
+- `vault.js`: browser-side key derivation and AES-GCM encryption (tested by `vault.test.js`).
+- `auth.js`, `db.js`: accounts, signed session cookie, rate limits, Upstash REST client.
+- `api/session.js`, `api/docs.js`, `api/scan.js`: endpoints (tested by `api.test.js` against an in-memory Redis).
+- `.env.example`: env template (`AUTH_SECRET`, Upstash URL/token). `.env` is ignored by Git.
 
 ## Setup
 
 ```sh
 npm install
-cp .env.example .env
-# Set OPENAI_API_KEY in .env
+vercel env pull .env.local   # or: cp .env.example .env and fill it in
 npm run dev
 ```
 
-Open the local URL printed by Vite (default `http://127.0.0.1:5173/`). Restart Vite after changing `.env`. Never expose or commit the API key.
+Open the local URL printed by Vite (default `http://127.0.0.1:5173/`). Restart Vite after changing `.env`. Never commit `.env` or `.env.local`.
 
 ## Known limits
 
 - Live vision requires network access, a valid key, and model availability.
 - Vision summaries and classifications can be wrong. Users must review details before saving.
 - Highlights only appear where OCR finds the matching text; a checklist box needs both its heading and last item found.
-- Browser `localStorage` may fill when many source images are saved; the app then shows an error and keeps the review open instead of losing the record.
+- A forgotten password cannot be reset; the encrypted documents are unrecoverable by design. Changing a password and deleting an account are not built yet.
+- If an upload fails, the app shows an error and keeps the review open instead of losing the record.
 - Sample previews are rendered HTML, not original scans.
-- No production authentication, database, or formal accessibility audit. Deployed on Vercel at https://klardocs-omega.vercel.app.
+- No formal accessibility audit or external security audit. Deployed on Vercel at https://klardocs-omega.vercel.app.

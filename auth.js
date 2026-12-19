@@ -1,21 +1,44 @@
-import {createHmac, timingSafeEqual} from 'node:crypto';
+import {createHmac, timingSafeEqual, randomBytes, scrypt as scryptCb} from 'node:crypto';
+import {promisify} from 'node:util';
+import {redis} from './db.js';
 
-// Stateless session: signed cookie "<base64url user>.<expiry>.<hmac>", checked by every protected endpoint.
+const scrypt = promisify(scryptCb);
+export const USER_RE = /^[a-z0-9._-]{3,32}$/;
+// The browser never sends the password: it sends a PBKDF2-derived auth key (see vault.js) and keeps the encryption key.
+export const AUTH_RE = /^[0-9a-f]{64}$/;
+
+// Stateless session: signed cookie "<base64url user>.<expiry>.<hmac>".
 const COOKIE = 'kd_session';
 const MAX_AGE = 7 * 86400;
 const attrs = () => `Path=/; HttpOnly; SameSite=Lax${process.env.VERCEL ? '; Secure' : ''}`;
-const sign = s => createHmac('sha256', process.env.AUTH_SECRET).update(s).digest('base64url');
+const sign = s => {
+  if (!process.env.AUTH_SECRET) throw Object.assign(new Error('Sign-in is not configured on the server.'), {status: 503});
+  return createHmac('sha256', process.env.AUTH_SECRET).update(s).digest('base64url');
+};
 const same = (a, b) => {
   const x = Buffer.from(String(a ?? '')), y = Buffer.from(String(b ?? ''));
   return x.length === y.length && timingSafeEqual(x, y);
 };
+const hash = async (auth, salt) => (await scrypt(auth, salt, 32)).toString('hex');
 
-// shortcut: one demo account from env (DEMO_USER/DEMO_PASS), no rate limit; replace with real user store before real users.
-export function checkLogin(user, pass) {
-  const {DEMO_USER, DEMO_PASS, AUTH_SECRET} = process.env;
-  if (!DEMO_USER || !DEMO_PASS || !AUTH_SECRET) return false;
-  const userOk = same(user, DEMO_USER), passOk = same(pass, DEMO_PASS);
-  return userOk && passOk;
+export async function register(user, auth) {
+  const salt = randomBytes(16).toString('hex');
+  const [ok] = await redis(['SET', `user:${user}`, JSON.stringify({salt, hash: await hash(auth, salt), created: Date.now()}), 'NX']);
+  return ok === 'OK';
+}
+
+export async function verify(user, auth) {
+  const [raw] = await redis(['GET', `user:${user}`]);
+  const rec = raw ? JSON.parse(raw) : {salt: '00', hash: ''}; // still hash on unknown users so timing doesn't reveal them
+  return same(await hash(auth, rec.salt), rec.hash) && !!raw;
+}
+
+// Fixed-window counter per client IP (Vercel sets x-forwarded-for) or per user.
+export async function limited(req, kind, max, windowSec, who) {
+  who ??= String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
+  const key = `rl:${kind}:${who}`;
+  const [n] = await redis(['INCR', key], ['EXPIRE', key, windowSec, 'NX']);
+  return n > max;
 }
 
 export function sessionCookie(user, now = Date.now()) {
@@ -36,17 +59,27 @@ export function sessionUser(req, now = Date.now()) {
 export function send(res, status, body, headers = {}) {
   res.statusCode = status;
   res.setHeader('content-type', 'application/json');
+  res.setHeader('cache-control', 'no-store');
   for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
   res.end(JSON.stringify(body));
 }
 
+// Our own errors carry a status; anything else is hidden behind a generic message.
+export const sendError = (res, e) => send(res, e.status || 500, {error: e.status ? e.message : 'Something went wrong. Try again.'});
+
 // Vercel pre-parses req.body; the Vite dev server hands over the raw stream.
 export async function readJson(req, limit) {
-  if (req.body !== undefined) return typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+  const tooBig = () => Object.assign(new Error('That upload is too large.'), {status: 413});
+  const bad = () => Object.assign(new Error('Invalid request.'), {status: 400});
+  if (req.body !== undefined) {
+    if (typeof req.body !== 'string') return req.body ?? {};
+    if (req.body.length > limit) throw tooBig();
+    try { return JSON.parse(req.body); } catch { throw bad(); }
+  }
   let raw = '';
   for await (const chunk of req) {
     raw += chunk;
-    if (raw.length > limit) throw Object.assign(new Error('Image is too large. Try a smaller photo.'), {status: 413});
+    if (raw.length > limit) throw tooBig();
   }
-  return JSON.parse(raw);
+  try { return JSON.parse(raw || '{}'); } catch { throw bad(); }
 }

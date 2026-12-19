@@ -1,6 +1,6 @@
 # KlarDocs
 
-**Live demo:** https://klardocs-omega.vercel.app
+**Live:** https://klardocs-omega.vercel.app
 
 KlarDocs helps international students in Austria make sense of German paperwork. Snap a photo of a residence permit, enrolment letter, insurance notice, Meldezettel or rental contract and KlarDocs:
 
@@ -11,32 +11,42 @@ KlarDocs helps international students in Austria make sense of German paperwork.
 - keeps everything on a dashboard with countdowns, and
 - lets you download a calendar reminder (`.ics`).
 
-The app sits behind a sign-in screen. For now there is a single demo account, set with the `DEMO_USER`/`DEMO_PASS` environment variables. Sessions are signed HttpOnly cookies, and `/api/scan` refuses requests without one.
+## Your data stays yours
 
-Your documents are saved only in your browser (`localStorage`). There's no account or database. Scanned images are sent to OpenAI to be read; the highlight boxes come from OCR that runs on the server. It's a demo, so **don't upload a real passport or residence permit**. Use the five built-in sample documents, which also work without an API key.
+- **End-to-end encrypted.** Your password never leaves the browser. It is turned (PBKDF2, 600k rounds) into a login key and a separate encryption key. Every document, scanned image and API key is encrypted with AES-GCM in your browser before it is uploaded, so the server stores only ciphertext it cannot read.
+- **Your history follows you.** Sign in on any device and your documents are decrypted there.
+- **No password reset.** Because only you hold the key, a forgotten password means the saved documents cannot be recovered.
+- **Bring your own AI key.** Scanning uses your own OpenAI, Google Gemini or Anthropic Claude API key, which you add in Settings. Where to get one:
+  - OpenAI: https://platform.openai.com/api-keys
+  - Google Gemini (has a free tier): https://aistudio.google.com/apikey
+  - Anthropic Claude: https://platform.claude.com/settings/keys
 
-## How it works
+  During a scan the image and key pass through the server to your provider and to OCR. Neither is stored or logged.
 
-1. The browser shrinks the photo (1400 px max, JPEG) and posts it to `POST /api/scan`.
-2. The server sends the image to OpenAI `gpt-4o-mini`, which returns structured fields and translations.
-3. At the same time, Tesseract.js (German) runs OCR to find the matching text on the page and places the evidence boxes.
-4. You review and edit the result, then save it.
+## How a scan works
+
+1. The browser shrinks the photo (1400 px max, JPEG) and posts it with your chosen provider and key to `POST /api/scan`.
+2. The server asks your provider's vision model for structured fields and translations.
+3. At the same time, Tesseract.js (German) runs OCR to find the matching text on the page and places the highlight boxes.
+4. You review and edit the result. On save it is encrypted and stored in your account.
 
 ## Stack
 
-React + Vite frontend; Node endpoints in `api/` (`session.js` for sign-in, `scan.js`) that run as Vercel functions in production and as Vite middleware in dev; OpenAI and Tesseract.js for reading documents.
+- React + Vite frontend; `vault.js` holds the browser-side encryption.
+- Node endpoints in `api/`: `session.js` (sign-up/sign-in, signed HttpOnly cookie), `docs.js` (encrypted document storage) and `scan.js`. They run as Vercel functions in production and as Vite middleware in dev.
+- Upstash Redis (via the Vercel Marketplace) stores accounts (scrypt-hashed login keys) and ciphertext. Sign-ups, logins and scans are rate limited.
 
 ## Run locally
 
 ```sh
 npm install
-cp .env.example .env   # then set OPENAI_API_KEY, DEMO_USER, DEMO_PASS, AUTH_SECRET
+vercel link && vercel env pull .env.local   # or copy .env.example to .env and fill it in
 npm run dev
 npm test
 ```
 
 ## Deploy
 
-Deploys to Vercel as-is. Set `OPENAI_API_KEY`, `DEMO_USER`, `DEMO_PASS` and `AUTH_SECRET` in the project's environment variables.
+Deploys to Vercel as-is. The project needs `AUTH_SECRET` plus an Upstash Redis store connected to it (`KV_REST_API_URL`/`KV_REST_API_TOKEN`).
 
 See [project.md](project.md) for the full product and design spec.

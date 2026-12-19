@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import session from './api/session.js';
+import docs from './api/docs.js';
+import scan from './api/scan.js';
+
+// In-memory stand-in for the Upstash REST pipeline endpoint.
+const store = new Map();
+const run = ([cmd, k, ...a]) => {
+  const h = () => store.get(k) ?? new Map();
+  switch (cmd) {
+    case 'SET': if (a[1] === 'NX' && store.has(k)) return null; store.set(k, a[0]); return 'OK';
+    case 'GET': return store.get(k) ?? null;
+    case 'DEL': return +store.delete(k);
+    case 'INCR': store.set(k, String(+(store.get(k) ?? 0) + 1)); return +store.get(k);
+    case 'EXPIRE': return 1;
+    case 'HSET': { const m = h(); m.set(a[0], a[1]); store.set(k, m); return 1; }
+    case 'HDEL': return +h().delete(a[0]);
+    case 'HLEN': return h().size;
+    case 'HEXISTS': return +h().has(a[0]);
+    case 'HGETALL': return [...h()].flat();
+  }
+  throw new Error('unsupported ' + cmd);
+};
+globalThis.fetch = async (url, {body}) => {
+  assert.ok(String(url).endsWith('/pipeline'));
+  return new Response(JSON.stringify(JSON.parse(body).map(c => ({result: run(c)}))));
+};
+Object.assign(process.env, {KV_REST_API_URL: 'https://kv.test', KV_REST_API_TOKEN: 't', AUTH_SECRET: 's3cret'});
+
+async function call(handler, {method = 'GET', url = '/', body, cookie = '', ip = '1.1.1.1'} = {}) {
+  const res = {headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(b) { this.body = JSON.parse(b); }};
+  await handler({method, url, body, headers: {cookie, 'x-forwarded-for': ip}}, res);
+  return {status: res.statusCode, body: res.body, cookie: (res.headers['set-cookie'] || '').split(';')[0]};
+}
+const A = 'a'.repeat(64), B = 'b'.repeat(64);
+
+test('signup, duplicate, login, wrong password', async () => {
+  const s = await call(session, {method: 'POST', body: {mode: 'signup', user: 'Alice', auth: A}});
+  assert.equal(s.status, 200);
+  assert.equal(s.body.user, 'alice');
+  assert.equal((await call(session, {cookie: s.cookie})).body.user, 'alice');
+  assert.equal((await call(session, {method: 'POST', body: {mode: 'signup', user: 'alice', auth: B}})).status, 409);
+  assert.equal((await call(session, {method: 'POST', body: {mode: 'login', user: 'alice', auth: A}})).status, 200);
+  assert.equal((await call(session, {method: 'POST', body: {mode: 'login', user: 'alice', auth: B}})).status, 401);
+  assert.equal((await call(session, {method: 'POST', body: {mode: 'login', user: 'nobody', auth: A}})).status, 401);
+  assert.equal((await call(session, {method: 'POST', body: {mode: 'login', user: 'x', auth: 'short'}})).status, 400);
+  assert.ok(!JSON.stringify([...store]).includes(A), 'auth key must not be stored in clear');
+});
+
+test('docs are per-user and validated', async () => {
+  const alice = (await call(session, {method: 'POST', body: {mode: 'login', user: 'alice', auth: A}})).cookie;
+  const bob = (await call(session, {method: 'POST', body: {mode: 'signup', user: 'bob', auth: B}, ip: '2.2.2.2'})).cookie;
+  assert.equal((await call(docs, {method: 'PUT', cookie: alice, body: {id: '1', data: 'Q0lQSEVS', image: 'SU1H'}})).status, 200);
+  assert.equal((await call(docs, {method: 'PUT', cookie: alice, body: {id: '../x', data: 'Q0lQSEVS'}})).status, 400);
+  assert.equal((await call(docs, {method: 'PUT', cookie: alice, body: {id: '2', data: '<script>'}})).status, 400);
+  assert.deepEqual((await call(docs, {cookie: alice})).body.docs, {1: 'Q0lQSEVS'});
+  assert.equal((await call(docs, {cookie: alice, url: '/api/docs?id=1'})).body.image, 'SU1H');
+  assert.deepEqual((await call(docs, {cookie: bob})).body.docs, {});
+  assert.equal((await call(docs, {cookie: bob, url: '/api/docs?id=1'})).status, 404);
+  assert.equal((await call(docs, {method: 'DELETE', cookie: alice, url: '/api/docs?id=1'})).status, 200);
+  assert.deepEqual((await call(docs, {cookie: alice})).body.docs, {});
+  assert.equal((await call(docs, {})).status, 401);
+  assert.equal((await call(docs, {cookie: 'kd_session=forged.9999999999.sig'})).status, 401);
+});
+
+test('scan requires a session and a provider key; login is rate limited', async () => {
+  assert.equal((await call(scan, {method: 'POST', body: {}})).status, 401);
+  const alice = (await call(session, {method: 'POST', body: {mode: 'login', user: 'alice', auth: A}, ip: '3.3.3.3'})).cookie;
+  const r = await call(scan, {method: 'POST', cookie: alice, body: {provider: 'openai', image: 'data:image/jpeg;base64,AA', width: 1, height: 1}});
+  assert.equal(r.status, 400);
+  assert.match(r.body.error, /API key/);
+  let last;
+  for (let i = 0; i < 21; i++) last = await call(session, {method: 'POST', body: {mode: 'login', user: 'alice', auth: B}, ip: '9.9.9.9'});
+  assert.equal(last.status, 429);
+});

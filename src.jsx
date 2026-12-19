@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {CATEGORIES, normalize, dueDate, daysUntil, tone, countdown, icsText} from './lib.js';
+import {deriveKeys, encrypt, decrypt, normalizeUser} from './vault.js';
 import './style.css';
 
 const samples = [
@@ -13,8 +14,18 @@ const samples = [
 
 const fmt = x => (x ? new Date(x + 'T00:00').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}) : '—');
 
-function loadDocs() {
-  try { return JSON.parse(localStorage.docs || '[]').map(normalize); } catch { return []; }
+const PROVIDERS = {
+  openai: {name: 'OpenAI', url: 'https://platform.openai.com/api-keys', hint: 'Sign in at platform.openai.com, open “API keys” and choose “Create new secret key”. Keys start with sk-. Your OpenAI account needs billing set up.'},
+  google: {name: 'Google Gemini', url: 'https://aistudio.google.com/apikey', hint: 'Sign in to Google AI Studio with your Google account and choose “Create API key”. Gemini has a free tier.'},
+  anthropic: {name: 'Anthropic Claude', url: 'https://platform.claude.com/settings/keys', hint: 'Sign in to the Claude Console, open “API keys” and choose “Create key”. Keys start with sk-ant-. The account needs prepaid credit.'},
+};
+
+async function api(path, {method = 'GET', body} = {}) {
+  const res = await fetch(path, {method, headers: body ? {'content-type': 'application/json'} : {}, body: body && JSON.stringify(body), signal: AbortSignal.timeout(90000)})
+    .catch(e => { throw new Error(e.name === 'TimeoutError' ? 'The request timed out. Try again.' : 'Could not reach KlarDocs. Check your connection.'); });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(j.error || 'Something went wrong. Try again.'), {status: res.status});
+  return j;
 }
 
 function download(x, n) {
@@ -25,8 +36,11 @@ function download(x, n) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function App({onSignOut}) {
-  const [docs, setDocs] = useState(loadDocs);
+function App({session, onSignOut}) {
+  const [docs, setDocs] = useState([]);
+  const [ready, setReady] = useState(false);
+  const [settings, setSettings] = useState({provider: 'openai', keys: {}});
+  const [showSettings, setShowSettings] = useState(false);
   const [edit, setEdit] = useState(null);
   const [reminder, setReminder] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -35,12 +49,38 @@ function App({onSignOut}) {
   const [msg, setMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
-  // Returns false when browser storage is full, so callers keep the user's unsaved work.
-  const commit = next => {
+  const call = (...args) => api(...args).catch(e => { if (e.status === 401) onSignOut(); throw e; });
+  const apiKey = settings.keys?.[settings.provider];
+
+  useEffect(() => {
+    call('/api/docs').then(async ({docs: stored}) => {
+      const list = [];
+      let broken = 0;
+      for (const [id, cipher] of Object.entries(stored)) {
+        try {
+          const value = await decrypt(session.key, cipher);
+          if (id === 'settings') setSettings(value); else list.push(normalize({...value, id: Number(id)}));
+        } catch { broken++; }
+      }
+      setDocs(list.sort((a, b) => a.id - b.id));
+      if (broken) setMsg(`${broken} saved item${broken === 1 ? '' : 's'} could not be decrypted and ${broken === 1 ? 'was' : 'were'} skipped.`);
+    }, e => setMsg(e.message)).finally(() => setReady(true));
+  }, []);
+
+  // Encrypts and uploads only the records that changed. Returns false on failure so callers keep the user's unsaved work.
+  const commit = async next => {
+    const prev = new Map(docs.map(d => [d.id, d]));
+    const ids = new Set(next.map(d => d.id));
     try {
-      if (next.length) localStorage.docs = JSON.stringify(next); else localStorage.removeItem('docs');
-    } catch {
-      setMsg('Browser storage is full. Delete a scanned document (they include images) and try again.');
+      for (const d of next) {
+        if (prev.get(d.id) === d) continue;
+        const {sourceImage, manual, ...meta} = d;
+        const image = sourceImage && !prev.has(d.id) ? await encrypt(session.key, sourceImage) : undefined;
+        await call('/api/docs', {method: 'PUT', body: {id: String(d.id), data: await encrypt(session.key, {...meta, hasImage: !!(sourceImage || d.hasImage)}), image}});
+      }
+      for (const d of docs) if (!ids.has(d.id)) await call(`/api/docs?id=${d.id}`, {method: 'DELETE'});
+    } catch (e) {
+      setMsg(`Could not save: ${e.message}`);
       return false;
     }
     setDocs(next);
@@ -48,27 +88,43 @@ function App({onSignOut}) {
     return true;
   };
 
-  const save = x => {
+  const saveSettings = async s => {
+    await call('/api/docs', {method: 'PUT', body: {id: 'settings', data: await encrypt(session.key, s)}});
+    setSettings(s);
+    setShowSettings(false);
+    setMsg('');
+  };
+
+  const openPreview = async x => {
+    try {
+      setPreview({...x, sourceImage: x.sourceImage || await decrypt(session.key, (await call(`/api/docs?id=${x.id}`)).image)});
+    } catch (e) {
+      setMsg(e.message);
+    }
+  };
+
+  const save = async x => {
     const {manual, ...rec} = x;
     const record = {...rec, id: Date.now()};
-    if (!commit([...docs, record])) return;
+    if (!await commit([...docs, record])) return;
     setEdit(null);
     if (dueDate(record)) setReminder(record);
   };
 
   const scan = async file => {
     if (!file) return;
+    if (!apiKey) {
+      setMsg('Add your AI provider API key in Settings to scan documents.');
+      return setShowSettings(true);
+    }
     setMsg('');
     setLoading(true);
     try {
       const {sourceImage, width, height} = await compressImage(file);
-      const res = await fetch('/api/scan', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({image: sourceImage, width, height}), signal: AbortSignal.timeout(35000)});
-      if (res.status === 401) return onSignOut();
-      const j = await res.json().catch(() => ({error: 'The scan service returned an unreadable response.'}));
-      if (!res.ok) throw Error(j.error);
+      const j = await call('/api/scan', {method: 'POST', body: {image: sourceImage, width, height, provider: settings.provider, apiKey}});
       setEdit(normalize({...j, sourceImage, confidence: Number.isFinite(j.confidence) ? j.confidence : 0}));
     } catch (e) {
-      setMsg(e.name === 'TimeoutError' ? 'Document reading timed out. Try again or use a sample document.' : e.message || 'Could not read document. Try a sample or add it manually.');
+      setMsg(e.message || 'Could not read document. Try again or add it manually.');
     } finally {
       setLoading(false);
     }
@@ -88,14 +144,15 @@ function App({onSignOut}) {
           <p>Your Austrian paperwork, deadlines and next steps — in English.</p>
         </div>
         <div className="row masthead-actions">
-          <span className="pill">Demo mode</span>
-          <button className="signout" onClick={() => fetch('/api/session', {method: 'DELETE'}).finally(onSignOut)}>Sign out</button>
+          <span className="pill">{session.user}</span>
+          <button className="signout" onClick={() => setShowSettings(true)}>Settings</button>
+          <button className="signout" onClick={onSignOut}>Sign out</button>
         </div>
       </div>
     </header>
 
     <main className="wrap">
-      <p className="notice">Demo mode: sample documents only. Do not upload a real passport or residence permit.</p>
+      <p className="notice">End-to-end encrypted: documents are encrypted in your browser with your password before they are saved.</p>
       {msg && <p className="alert" role="alert">{msg}</p>}
 
       <div className="hero">
@@ -138,6 +195,7 @@ function App({onSignOut}) {
           </label>
           <div className="or" aria-hidden="true">or</div>
           <button className="link" onClick={() => setEdit(normalize({manual: true}))}>Enter details manually</button>
+          {ready && !apiKey && <p className="help center">Scanning uses your own AI provider key. <button className="link inline" onClick={() => setShowSettings(true)}>Add it in Settings</button></p>}
         </section>
       </div>
 
@@ -153,7 +211,8 @@ function App({onSignOut}) {
           })}
         </div>}
 
-        {!docs.length && <div className="empty">
+        {!ready && <p className="empty" role="status">Loading your documents…</p>}
+        {ready && !docs.length && <div className="empty">
           <h3>No documents yet</h3>
           <p>Scan a letter, add one manually, or load the five fictional Linz samples to see how it works.</p>
           <button onClick={() => commit(samples.map((s, i) => ({...s, id: Date.now() + i})))}>Load all 5 samples</button>
@@ -166,7 +225,7 @@ function App({onSignOut}) {
           return items.length > 0 && <section key={c} className="group">
             <h3 className="group-title">{c}</h3>
             <div className="cards">
-              {items.map(x => <DocCard key={x.id} x={x} onPreview={() => setPreview(x)} onDelete={() => confirm(`Delete “${x.title}”?`) && commit(docs.filter(y => y.id !== x.id))} onToggle={i => commit(docs.map(y => y.id !== x.id ? y : {...y, done: y.done?.includes(i) ? y.done.filter(j => j !== i) : [...(y.done || []), i]}))}/>)}
+              {items.map(x => <DocCard key={x.id} x={x} onPreview={() => openPreview(x)} onDelete={() => confirm(`Delete “${x.title}”?`) && commit(docs.filter(y => y.id !== x.id))} onToggle={i => commit(docs.map(y => y.id !== x.id ? y : {...y, done: y.done?.includes(i) ? y.done.filter(j => j !== i) : [...(y.done || []), i]}))}/>)}
             </div>
           </section>;
         })}
@@ -181,7 +240,6 @@ function App({onSignOut}) {
           </div>
           <div className="row">
             <button className="secondary" onClick={() => commit([...docs.filter(x => !x.sample), ...samples.map((s, i) => ({...s, id: Date.now() + i}))])}>Load all 5 samples</button>
-            <button className="ghost" onClick={() => confirm('Remove all saved documents from this browser?') && commit([])}>Reset demo</button>
           </div>
         </div>
         <div className="sample-grid">
@@ -202,6 +260,8 @@ function App({onSignOut}) {
       <div className="modal-head"><h2>{preview.title}</h2><button className="ghost" onClick={() => setPreview(null)}>Close</button></div>
       <EvidencePreview image={preview.sourceImage} boxes={preview.evidence_boxes}/>
     </Modal>}
+
+    {showSettings && <Settings settings={settings} onSave={saveSettings} onClose={() => setShowSettings(false)}/>}
 
     {reminder && <Modal label="Calendar reminder" onClose={() => setReminder(null)}>
       <h2>Add a reminder?</h2>
@@ -235,7 +295,7 @@ function DocCard({x, onPreview, onDelete, onToggle}) {
       <ul className="checklist">{x.required.map((t, i) => <li key={i}><label><input type="checkbox" checked={!!x.done?.includes(i)} onChange={() => onToggle(i)}/> <span>{t}</span></label></li>)}</ul>
     </details>}
     <div className="card-actions">
-      {x.sourceImage && <button className="secondary" onClick={onPreview}>Preview highlighted document</button>}
+      {(x.sourceImage || x.hasImage) && <button className="secondary" onClick={onPreview}>Preview highlighted document</button>}
       {dueDate(x) && <button className="secondary" onClick={() => download(x, 7)}>Add to calendar (.ics)</button>}
       <button className="ghost danger" onClick={onDelete}>Delete</button>
     </div>
@@ -333,29 +393,79 @@ function Badge({date}) {
   return <b className={'badge ' + tone(n)}>{countdown(n)}</b>;
 }
 
-// undefined = still checking the session cookie, null = signed out.
+function Settings({settings, onSave, onClose}) {
+  const [draft, setDraft] = useState({provider: settings.provider || 'openai', keys: {...settings.keys}});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const p = PROVIDERS[draft.provider];
+  const submit = async e => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try { await onSave(draft); } catch (err) { setError(err.message); setBusy(false); }
+  };
+  return <Modal label="Settings" onClose={onClose}>
+    <div className="modal-head"><h2>AI provider</h2><button className="ghost" onClick={onClose}>Close</button></div>
+    <p className="muted">KlarDocs reads your documents with your own AI account, so you pay your provider directly for what you scan (usually a fraction of a cent per document).</p>
+    {error && <p className="alert" role="alert">{error}</p>}
+    <form className="form" onSubmit={submit}>
+      <label>Provider
+        <select value={draft.provider} onChange={e => setDraft({...draft, provider: e.target.value})}>
+          {Object.entries(PROVIDERS).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}
+        </select>
+      </label>
+      <label>{p.name} API key
+        <input type="password" autoComplete="off" spellCheck="false" placeholder="Paste your key" required minLength={10} value={draft.keys[draft.provider] || ''} onChange={e => setDraft({...draft, keys: {...draft.keys, [draft.provider]: e.target.value.trim()}})}/>
+        <small className="help">{p.hint} <a href={p.url} target="_blank" rel="noreferrer">Get a {p.name} key ↗</a></small>
+      </label>
+      <p className="help">Your key is encrypted with your password before it is saved. It passes through KlarDocs only while a document is being read and is never stored there in readable form.</p>
+      <div className="modal-foot">
+        <button type="button" className="ghost" onClick={onClose}>Cancel</button>
+        <button disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+      </div>
+    </form>
+  </Modal>;
+}
+
+// undefined = still checking, null = signed out. The encryption key stays in this browser until sign-out so a reload doesn't ask for the password.
 function Root() {
-  const [user, setUser] = useState();
+  const [session, setSession] = useState();
   useEffect(() => {
-    fetch('/api/session').then(r => r.json()).then(j => setUser(j.user || null), () => setUser(null));
+    let saved = null;
+    try { saved = JSON.parse(localStorage.kd_key || 'null'); } catch {}
+    fetch('/api/session').then(r => r.json()).then(j => setSession(j.user && saved?.user === j.user && saved.key ? saved : null), () => setSession(null));
   }, []);
-  if (user === undefined) return null;
-  return user ? <App onSignOut={() => setUser(null)}/> : <Login onLogin={setUser}/>;
+  const signOut = () => {
+    localStorage.removeItem('kd_key');
+    fetch('/api/session', {method: 'DELETE'}).catch(() => {});
+    setSession(null);
+  };
+  const signIn = s => {
+    localStorage.kd_key = JSON.stringify(s);
+    setSession(s);
+  };
+  if (session === undefined) return null;
+  return session ? <App key={session.user} session={session} onSignOut={signOut}/> : <Login onLogin={signIn}/>;
 }
 
 function Login({onLogin}) {
+  const [mode, setMode] = useState('login');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const signup = mode === 'signup';
   const submit = async e => {
     e.preventDefault();
     const f = new FormData(e.target);
+    const user = normalizeUser(f.get('user'));
+    const pass = f.get('pass');
+    if (signup && pass.length < 10) return setError('Use at least 10 characters for your password.');
+    if (signup && pass !== f.get('confirm')) return setError('The passwords do not match.');
     setBusy(true);
     setError('');
     try {
-      const res = await fetch('/api/session', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({user: f.get('user'), pass: f.get('pass')})});
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw Error(j.error || 'Could not sign in. Try again.');
-      onLogin(j.user);
+      const {auth, key} = await deriveKeys(user, pass);
+      await api('/api/session', {method: 'POST', body: {mode, user, auth}});
+      onLogin({user, key});
     } catch (err) {
       setError(err.message);
       setBusy(false);
@@ -364,11 +474,22 @@ function Login({onLogin}) {
   return <main className="login">
     <form className="modal form" onSubmit={submit}>
       <h1><span className="logo" aria-hidden="true">K</span>KlarDocs</h1>
-      <p className="muted">Your Austrian paperwork, deadlines and next steps — in English. Sign in to continue.</p>
+      <p className="muted">Your Austrian paperwork, deadlines and next steps — in English.</p>
+      <div className="chips" role="group" aria-label="Account">
+        <button type="button" className="chip" aria-pressed={!signup} onClick={() => { setMode('login'); setError(''); }}>Sign in</button>
+        <button type="button" className="chip" aria-pressed={signup} onClick={() => { setMode('signup'); setError(''); }}>Create account</button>
+      </div>
       {error && <p className="alert" role="alert">{error}</p>}
-      <label>Username<input name="user" autoComplete="username" required autoFocus/></label>
-      <label>Password<input name="pass" type="password" autoComplete="current-password" required/></label>
-      <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+      <label>Username<input name="user" autoComplete="username" required pattern="[A-Za-z0-9._\-]{3,32}" title="3–32 letters, numbers, dots, dashes or underscores" autoFocus/></label>
+      <label>Password<input name="pass" type="password" autoComplete={signup ? 'new-password' : 'current-password'} required minLength={signup ? 10 : undefined}/>
+        {signup && <small className="help">At least 10 characters.</small>}
+      </label>
+      {signup && <>
+        <label>Confirm password<input name="confirm" type="password" autoComplete="new-password" required/></label>
+        <label className="check"><input type="checkbox" required/> <span>I understand my documents are encrypted with this password, so <strong>if I forget it, my saved documents cannot be recovered</strong>.</span></label>
+      </>}
+      <button disabled={busy}>{busy ? (signup ? 'Creating account…' : 'Signing in…') : (signup ? 'Create account' : 'Sign in')}</button>
+      <p className="help center">Documents are encrypted in your browser. KlarDocs never sees your password or your documents in readable form.</p>
     </form>
   </main>;
 }
