@@ -70,6 +70,19 @@ test('signup needs email verification; one account per email', async () => {
   assert.ok(!JSON.stringify([...store]).includes(KEY), 'data key not stored in clear');
 });
 
+test('plus-addresses and Gmail dots cannot create duplicate accounts', async () => {
+  assert.equal((await signup('gina', 'Gina.Lee+work@gmail.com', A, '7.7.7.1')).status, 200);
+  for (const dup of ['ginalee@gmail.com', 'gina.lee+other@googlemail.com', 'GINALEE+x@GMAIL.COM'])
+    assert.equal((await signup('gina' + dup.length, dup, A, '7.7.7.2')).status, 409, dup);
+  assert.equal(mail.at(-1).to[0], 'gina.lee+work@gmail.com', 'stores and mails the address as typed');
+  assert.equal((await signup('hank', 'hank+a@example.com', A, '7.7.7.3')).status, 200);
+  assert.equal((await signup('hank2', 'hank@example.com', A, '7.7.7.4')).status, 409, '+tag stripped for every provider');
+  assert.equal((await signup('hank3', 'h.ank@example.com', A, '7.7.7.5')).status, 200, 'dots only ignored for Gmail');
+  await post({mode: 'verify', token: lastLink('gina.lee+work@gmail.com', 'verify')});
+  await post({mode: 'forgot', email: 'ginalee@gmail.com'}, {ip: '7.7.7.6'});
+  assert.equal(mail.at(-1).to[0], 'gina.lee+work@gmail.com', 'reset goes to the account address, not the typed alias');
+});
+
 test('docs are per-user and validated', async () => {
   const alice = (await post({mode: 'login', user: 'alice', auth: A})).cookie;
   const bob = await verified('bob', 'bob@example.com', B, '2.2.2.2');

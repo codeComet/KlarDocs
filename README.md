@@ -2,7 +2,7 @@
 
 **Live:** https://klardocs-omega.vercel.app
 
-KlarDocs helps international students in Austria make sense of German paperwork. Snap a photo of a residence permit, enrolment letter, insurance notice, Meldezettel or rental contract and KlarDocs:
+KlarDocs helps anyone dealing with official paperwork in a language they don't read well: expats, international students, immigrants, remote workers. Snap a photo of any official document from any country (a residence permit, tax letter, insurance notice, lease, university or employment letter) and KlarDocs:
 
 - translates it into plain English,
 - pulls out the expiry date and any action deadline,
@@ -28,7 +28,7 @@ KlarDocs helps international students in Austria make sense of German paperwork.
 
 1. The browser shrinks the photo (1400 px max, JPEG) and posts it with your chosen provider and key to `POST /api/scan`.
 2. The server asks your provider's vision model for structured fields and translations.
-3. At the same time, Tesseract.js (German) runs OCR to find the matching text on the page and places the highlight boxes.
+3. At the same time, Tesseract.js runs OCR to find the matching text on the page and places the highlight boxes. Highlights work for Latin-script documents; for other scripts the explanation still works, but without boxes.
 4. You review and edit the result. On save it is encrypted and stored in your account.
 
 ## Stack

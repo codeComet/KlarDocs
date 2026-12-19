@@ -4,12 +4,13 @@ import {CATEGORIES, normalize, dueDate, daysUntil, tone, countdown, icsText} fro
 import {deriveKeys, encrypt, decrypt, normalizeUser, randomKey} from './vault.js';
 import './style.css';
 
+// Fictional examples from five countries; `de` holds the title in the document's original language.
 const samples = [
-  {title: 'Residence permit renewal letter', de: 'Verlängerung Ihres Aufenthaltstitels', issuer: 'Magistrat Linz', category: 'Identity & Residence', expiry: '2027-04-14', deadline: '2027-03-15', action: 'Submit your residence permit renewal application by 15 March 2027.', required: ['Valid passport', 'Current JKU enrolment confirmation', 'Health insurance proof', 'Meldezettel (max 3 months old)', 'Proof of sufficient funds']},
-  {title: 'Insurance confirmation', de: 'Versicherungsbestätigung', issuer: 'Österreichische Gesundheitskasse (ÖGK)', category: 'Insurance', expiry: '2027-01-31', deadline: '2027-01-15', action: 'Renew your student health insurance by 15 January 2027 with a current enrolment confirmation.', required: ['Current enrolment confirmation', 'Passport / residence permit', 'Renew before cover ends']},
-  {title: 'JKU enrolment confirmation', de: 'Studienbestätigung', issuer: 'Johannes Kepler Universität Linz', category: 'University', deadline: '2027-02-05', action: 'Pay the SS 2027 student contribution by 5 February 2027.', required: ['Pay student contribution before deadline', 'Download new enrolment confirmation']},
-  {title: 'Meldezettel', de: 'Meldezettel / Meldebestätigung', issuer: 'Meldeamt Linz', category: 'Housing', action: 'Report any move within 3 days.', required: ['Report any move within 3 days', 'Keep a copy for bank, university, authorities']},
-  {title: 'Rental contract', de: 'Wohnbestätigung / Mietvertrag', issuer: 'Studentenwohnheim Muster', category: 'Housing', expiry: '2027-08-31', deadline: '2027-05-31', action: 'Tell the dorm by 31 May 2027 whether you renew or cancel.', required: ['Decide renew/cancel before notice deadline', 'Check deposit return', 'Book move-out inspection']},
+  {title: 'Residence permit renewal letter', de: 'Verlängerung Ihres Aufenthaltstitels', issuer: 'Landesamt für Einwanderung Berlin', country: 'Germany', category: 'Identity & Residence', expiry: '2027-04-14', deadline: '2027-03-15', action: 'Book an appointment and submit your renewal application by 15 March 2027.', required: ['Valid passport', 'Biometric photo', 'Proof of health insurance', 'Employment contract or proof of income', 'Address registration certificate']},
+  {title: 'Health insurance renewal', de: 'Renouvellement de votre couverture santé', issuer: 'Assurance Maladie', country: 'France', category: 'Insurance', expiry: '2027-01-31', deadline: '2027-01-15', action: 'Send the signed renewal form with proof of residence by 15 January 2027 so your cover continues.', required: ['Signed renewal form', 'Proof of residence', 'Copy of passport or residence permit']},
+  {title: 'Enrolment confirmation and tuition notice', de: 'Bewijs van inschrijving', issuer: 'Universiteit van Amsterdam', country: 'Netherlands', category: 'Education', deadline: '2027-02-05', action: 'Pay the tuition fee for the next semester by 5 February 2027.', required: ['Pay tuition fee before the deadline', 'Download your new enrolment certificate']},
+  {title: 'Certificate of residence', de: '住民票の写し', issuer: 'Shibuya City Office', country: 'Japan', category: 'Housing', action: 'Report any move to the city office within 14 days.', required: ['Report any move within 14 days', 'Keep a copy for your bank, employer and immigration office']},
+  {title: 'Income tax return reminder', de: 'Aviso: Declaración de la Renta 2026', issuer: 'Agencia Tributaria', country: 'Spain', category: 'Money', deadline: '2027-06-30', action: 'File your 2026 income tax return online by 30 June 2027.', required: ['Tax identification number (NIE)', 'Annual income certificate from your employer', 'Bank account details for a refund or payment']},
 ].map(s => normalize({...s, sample: true, summary: s.action}));
 
 const fmt = x => (x ? new Date(x + 'T00:00').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}) : '—');
@@ -141,7 +142,7 @@ function App({session, onSignOut}) {
       <div className="wrap masthead-inner">
         <div>
           <h1><span className="logo" aria-hidden="true">K</span>KlarDocs</h1>
-          <p>Your Austrian paperwork, deadlines and next steps — in English.</p>
+          <p>Official documents in any language, explained in plain English, with every deadline tracked.</p>
         </div>
         <div className="row masthead-actions">
           <span className="pill">{session.user}</span>
@@ -187,7 +188,7 @@ function App({session, onSignOut}) {
 
         <section className="actions" aria-label="Add a document">
           <h2>Add a document</h2>
-          <p className="muted">Take a photo or upload an image. We translate it and find the dates.</p>
+          <p className="muted">Take a photo or upload an image of a document in any language. We explain it and find the dates.</p>
           <label className="scan">
             <svg aria-hidden="true" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M4 12h16"/></svg>
             Scan document
@@ -214,7 +215,7 @@ function App({session, onSignOut}) {
         {!ready && <p className="empty" role="status">Loading your documents…</p>}
         {ready && !docs.length && <div className="empty">
           <h3>No documents yet</h3>
-          <p>Scan a letter, add one manually, or load the five fictional Linz samples to see how it works.</p>
+          <p>Scan a letter in any language, add one manually, or load five fictional samples from around the world to see how it works.</p>
           <button onClick={() => commit(samples.map((s, i) => ({...s, id: Date.now() + i})))}>Load all 5 samples</button>
         </div>}
         {docs.length > 0 && !shown.length && <p className="empty">No documents match your search.</p>}
@@ -236,7 +237,7 @@ function App({session, onSignOut}) {
         <div className="docs-head">
           <div>
             <h2 id="samples-h">Explore sample documents</h2>
-            <p>Practice the review and reminder flow with fictional Linz paperwork.</p>
+            <p>Try the review and reminder flow with fictional paperwork from Germany, France, the Netherlands, Japan and Spain.</p>
           </div>
           <div className="row">
             <button className="secondary" onClick={() => commit([...docs.filter(x => !x.sample), ...samples.map((s, i) => ({...s, id: Date.now() + i}))])}>Load all 5 samples</button>
@@ -244,7 +245,7 @@ function App({session, onSignOut}) {
         </div>
         <div className="sample-grid">
           {samples.map((s, i) => <button key={i} className="sample" onClick={() => setEdit({...s})}>
-            <small>{s.category}</small><strong>{s.title}</strong><span>{s.de}</span>
+            <small>{s.country} · {s.category}</small><strong>{s.title}</strong><span>{s.de}</span>
           </button>)}
         </div>
       </section>
@@ -314,7 +315,7 @@ function Review({edit, setEdit, onSave, error}) {
     {edit.summary && <p className="muted">{edit.summary}</p>}
     {error && <p className="alert" role="alert">{error}</p>}
     <div className={edit.sourceImage ? 'review-grid' : ''}>
-      {edit.sample && <div className="paper">SAMPLE · {edit.issuer}<h3>{edit.de}</h3>Max Mustermann</div>}
+      {edit.sample && <div className="paper">SAMPLE · {edit.issuer}<h3>{edit.de}</h3>Alex Sample</div>}
       {edit.sourceImage && <EvidencePreview image={edit.sourceImage} boxes={edit.evidence_boxes}/>}
       <div className="form">
         <label>Title<input value={edit.title} onChange={set('title')}/></label>
@@ -580,7 +581,7 @@ function Login({link, onLogin}) {
   return <main className="login">
     <form className="modal form" onSubmit={submit} key={mode}>
       <h1><span className="logo" aria-hidden="true">K</span>KlarDocs</h1>
-      <p className="muted">Your Austrian paperwork, deadlines and next steps — in English.</p>
+      <p className="muted">Official documents in any language, explained in plain English, with every deadline tracked.</p>
       {title ? <div>
         <h2>{title}</h2>
         <p className="muted">{mode === 'forgot' ? 'Enter the email you signed up with and we’ll send you a reset link.' : 'Your documents stay exactly as they are.'}</p>

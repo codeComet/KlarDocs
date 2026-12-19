@@ -1,6 +1,7 @@
 // Pure helpers shared by the app and its tests.
 
-export const CATEGORIES = ['Identity & Residence', 'University', 'Insurance', 'Housing', 'Money', 'Other'];
+export const CATEGORIES = ['Identity & Residence', 'Education', 'Work', 'Insurance', 'Housing', 'Money', 'Other'];
+const RENAMED = {University: 'Education'}; // records saved before the category was renamed
 
 const list = x => (Array.isArray(x) ? x.filter(t => typeof t === 'string') : []);
 
@@ -11,7 +12,7 @@ export function normalize(x = {}) {
     title: x.title ?? x.title_en ?? '',
     de: x.de ?? x.title_de ?? '',
     issuer: x.issuer ?? '',
-    category: CATEGORIES.includes(x.category) ? x.category : 'Other',
+    category: CATEGORIES.includes(RENAMED[x.category] ?? x.category) ? RENAMED[x.category] ?? x.category : 'Other',
     expiry: x.expiry ?? x.expiry_date ?? '',
     deadline: x.deadline ?? x.action_deadline ?? '',
     action: x.action ?? x.action_en ?? '',

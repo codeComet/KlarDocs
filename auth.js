@@ -8,6 +8,15 @@ export const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 // The browser never sends the password: it sends a PBKDF2-derived auth key (see vault.js) and keeps the encryption key.
 export const AUTH_RE = /^[0-9a-f]{64}$/;
 export const normalizeEmail = e => String(e ?? '').trim().toLowerCase();
+// Key for "one account per email": drops +tags (name+x@ → name@), and for Gmail also dots and the googlemail alias,
+// since those all reach the same inbox. The address as typed is still what we store and send to.
+export function canonicalEmail(email) {
+  let [local, domain] = normalizeEmail(email).split('@');
+  local = local.split('+')[0];
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  if (domain === 'gmail.com') local = local.replace(/\./g, '');
+  return `${local}@${domain}`;
+}
 const PENDING_TTL = 86400; // unverified accounts (and their email claim) expire after a day
 
 const fail = (status, message) => Object.assign(new Error(message), {status});
@@ -48,13 +57,14 @@ export const getUser = async user => {
 
 // Returns 'ok', 'email-taken' or 'user-taken'. The account stays pending (with a TTL) until the email is verified.
 export async function register(user, {email, auth, wrapped, escrow}) {
-  const [claimed] = await redis(['SET', `email:${email}`, user, 'NX', 'EX', PENDING_TTL]);
+  const emailKey = canonicalEmail(email);
+  const [claimed] = await redis(['SET', `email:${emailKey}`, user, 'NX', 'EX', PENDING_TTL]);
   if (claimed !== 'OK') return 'email-taken';
   const salt = randomBytes(16).toString('hex');
-  const rec = {email, verified: false, salt, hash: await hash(auth, salt), wrapped, escrow: seal(escrow), sid: newSid(), created: Date.now()};
+  const rec = {email, emailKey, verified: false, salt, hash: await hash(auth, salt), wrapped, escrow: seal(escrow), sid: newSid(), created: Date.now()};
   const [ok] = await redis(['SET', `user:${user}`, JSON.stringify(rec), 'NX', 'EX', PENDING_TTL]);
   if (ok === 'OK') return 'ok';
-  await redis(['DEL', `email:${email}`]);
+  await redis(['DEL', `email:${emailKey}`]);
   return 'user-taken';
 }
 
@@ -66,13 +76,13 @@ export async function verify(user, auth) {
 }
 
 export const userByEmail = async email => {
-  const [user] = await redis(['GET', `email:${email}`]);
+  const [user] = await redis(['GET', `email:${canonicalEmail(email)}`]);
   const rec = user && await getUser(user);
   return rec ? {user, rec} : null;
 };
 
 // Writing without EX also drops the pending TTL.
-const save = (user, rec) => redis(['SET', `user:${user}`, JSON.stringify(rec)], ...(rec.verified ? [['PERSIST', `email:${rec.email}`]] : []));
+const save = (user, rec) => redis(['SET', `user:${user}`, JSON.stringify(rec)], ...(rec.verified ? [['PERSIST', `email:${rec.emailKey}`]] : []));
 
 export async function markVerified(user) {
   const rec = await getUser(user);
@@ -91,7 +101,7 @@ export async function setPassword(user, rec, auth, wrapped) {
 
 export async function deleteUser(user, rec) {
   const [ids] = await redis(['HKEYS', `docs:${user}`]);
-  await redis(['DEL', `user:${user}`, `docs:${user}`, `email:${rec.email}`, ...ids.map(id => `img:${user}:${id}`)]);
+  await redis(['DEL', `user:${user}`, `docs:${user}`, `email:${rec.emailKey}`, ...ids.map(id => `img:${user}:${id}`)]);
 }
 
 // Single-use email tokens; only their hash is stored.

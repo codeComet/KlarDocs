@@ -63,7 +63,7 @@ export default async function handler(req, res) {
       const found = await userByEmail(email);
       if (found?.rec.verified) {
         const token = await issueToken('reset', found.user, 3600);
-        await sendEmail(email, 'Reset your KlarDocs password',
+        await sendEmail(found.rec.email, 'Reset your KlarDocs password',
           `Hi ${found.user},\n\nSomeone asked to reset your KlarDocs password. Choose a new one here:\n${appUrl()}/?reset=${token}\n\nThe link works for 1 hour. Your documents stay as they are. If this wasn't you, ignore this email.\n`);
       }
       return send(res, 200, {sent: true});

@@ -53,3 +53,9 @@ test('evidence boxes come from OCR positions, not model guesses', async () => {
   assert.ok(req.y < 1003 / 1754 * 1000 && req.y + req.height > 1357 / 1754 * 1000);
   assert.ok(boxes.every(b => b.x >= 0 && b.y >= 0 && b.x + b.width <= 1000 && b.y + b.height <= 1000));
 });
+
+test('records saved under the old University category load as Education', () => {
+  assert.equal(normalize({category: 'University'}).category, 'Education');
+  assert.equal(normalize({category: 'Work'}).category, 'Work');
+  assert.equal(normalize({category: 'Nope'}).category, 'Other');
+});

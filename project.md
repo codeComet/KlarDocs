@@ -2,12 +2,12 @@
 
 ## Purpose
 
-KlarDocs helps international students in Linz understand Austrian paperwork and act before important dates. It translates German student documents into English, identifies dated actions and expiry dates, and keeps a local dashboard of documents and next steps.
+KlarDocs helps anyone understand official paperwork from any country, in any language, and act before important dates. It explains documents in plain English, identifies dated actions and expiry dates, and keeps a local dashboard of documents and next steps.
 
 ## Audience and scope
 
-- Primary user: international student at JKU Linz.
-- Interface language: English. German titles stay visible as reference.
+- Primary users worldwide: expats, international students, immigrants and remote workers dealing with documents in a language they don't read well.
+- Interface language: English. Original-language titles stay visible as reference.
 - Multi-user: open sign-up with username + password. No authority submissions, payments, or chat assistant.
 - Accounts: username + email (one account per email, stored in plain text for verification and resets). Sign-up sends a confirmation link (24 h); unconfirmed accounts and their email claim expire after 24 h and cannot sign in.
 - Encryption: documents, source images and settings (including the user's AI key) are encrypted client-side with a random AES-GCM data key. The data key is wrapped by a key derived from the password (PBKDF2-SHA256, 600k rounds, salt = username; the derivation also yields an auth key the server stores only as a scrypt hash). A second copy is sealed on the server with `ESCROW_SECRET` (AES-256-GCM) for email resets, so the operator could technically decrypt data; `public/privacy.html` discloses this.
@@ -23,7 +23,7 @@ KlarDocs helps international students in Linz understand Austrian paperwork and 
 3. Browser posts the image to `POST /api/scan`.
 4. The scan endpoint (`scan.js`; Vite middleware in dev, `api/scan.js` on Vercel) sends the image to the user's chosen provider with the user's own key (`MODELS` in `scan.js`: `gpt-4o-mini`, `gemini-3.5-flash-lite`, `claude-opus-5-5`). Provider errors map to plain messages (bad key, rate limit/credit, timeout) and never to our own 401.
 5. The model returns document fields plus exact printed text for the title, issuer and checklist heading/last item. In parallel, local Tesseract OCR (`tesseract.js`, German data bundled in `node_modules`, runs on the scan server rather than a third-party service) reads word and line positions. `evidence.js` places boxes on OCR words matching each date (every occurrence, including stamps) and lines matching the quoted text. The model never supplies coordinates.
-6. A Meldezettel is forced to have no expiry or action deadline. “Report a move within three days” is conditional guidance, not a document due date.
+6. An address registration certificate (Meldezettel, Anmeldung, 住民票 …) is forced to have no expiry or action deadline. “Report a move within three days” is conditional guidance, not a document due date.
 7. Review screen shows summary/action, editable fields, source image, highlight boxes, and a “What to prepare” list when required documents exist.
 8. For scans and samples, a date field appears only when that date was found; otherwise the review says “No dates were found on this document” (or names the missing one) and offers “+ Add an expiry date” / “+ Add an action deadline”. Manual entry shows expiry and offers the deadline button.
    Cards show only the date tiles that exist, or “No dates on this document”.
@@ -47,7 +47,7 @@ KlarDocs helps international students in Linz understand Austrian paperwork and 
 
 ### Built-in samples
 
-Five fictional sample records cover residence permit, insurance, enrolment, Meldezettel, and rental contract. Sample buttons open the same review screen; “Load all 5 samples” adds samples while keeping user-saved documents. Samples work without an AI key.
+Five fictional sample records from different countries: residence permit (Germany), health insurance (France), enrolment and tuition (Netherlands), certificate of residence (Japan), tax reminder (Spain). Sample buttons open the same review screen; “Load all 5 samples” adds samples while keeping user-saved documents. Samples work without an AI key.
 
 The sample section sits after saved document categories. First sample is visually emphasized. Samples work without an API key.
 
@@ -60,8 +60,8 @@ Manual entry uses the review form. User can optionally reveal an action-deadline
 Saved document records include:
 
 - `id`: local record identifier.
-- `title` / `title_en`, `title_de`.
-- `document_type`: residence permit, enrolment, insurance, Meldezettel, rental, passport, bank, or other.
+- `title` / `title_en`, `de` / `title_de` (title in the document's original language; the name is historical).
+- `document_type`: residence permit, visa, enrolment, employment, insurance, address registration, rental, tax, passport, bank, or other.
 - `issuer`, `category`.
 - `issue_date`, `expiry` / `expiry_date`, `deadline` / `action_deadline` as ISO `YYYY-MM-DD` strings or empty/null.
 - `action` / `action_en`, `summary_en`, `required` / `required_documents`, `confidence`.
@@ -77,7 +77,7 @@ Persistence: Upstash Redis. `user:<name>` holds email, verified flag, the scrypt
 - “Next up” panel appears near the top and shows nearest dated items, sorted by action deadline and then expiry fallback.
 - Panel displays up to four dates and highlights the next date.
 - Countdown colors: red when overdue or due within 14 days; amber within 60 days; green after 60 days. No-date records show “No deadline.”
-- Category groups: Identity & Residence, University, Insurance, Housing, Money, Other.
+- Category groups: Identity & Residence, Education, Work, Insurance, Housing, Money, Other (older records saved as University load as Education).
 - Empty category headings are hidden. Search and category chips filter displayed records.
 - Each card shows title, German title, issuer, expiry, action deadline, countdown, action, required checklist, optional source preview, calendar download when dated, and delete action.
 - Sample buttons are placed below document lists to keep the overview focused on saved documents.
@@ -131,3 +131,5 @@ Open the local URL printed by Vite (default `http://127.0.0.1:5173/`). Restart V
 - If an upload fails, the app shows an error and keeps the review open instead of losing the record.
 - Sample previews are rendered HTML, not original scans.
 - No formal accessibility audit or external security audit. Deployed on Vercel at https://klardocs-omega.vercel.app.
+
+- OCR highlights use Tesseract's German model, which reads Latin-script documents (English, Spanish, French, …) well enough to place boxes. Other scripts (Arabic, Cyrillic, CJK) get no boxes, but the AI explanation still works.
