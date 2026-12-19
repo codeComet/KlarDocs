@@ -11,6 +11,8 @@ KlarDocs helps international students in Austria make sense of German paperwork.
 - keeps everything on a dashboard with countdowns, and
 - lets you download a calendar reminder (`.ics`).
 
+The app sits behind a sign-in screen. For now there is a single demo account, set with the `DEMO_USER`/`DEMO_PASS` environment variables. Sessions are signed HttpOnly cookies, and `/api/scan` refuses requests without one.
+
 Your documents are saved only in your browser (`localStorage`). There's no account or database. Scanned images are sent to OpenAI to be read; the highlight boxes come from OCR that runs on the server. It's a demo, so **don't upload a real passport or residence permit**. Use the five built-in sample documents, which also work without an API key.
 
 ## How it works
@@ -22,19 +24,19 @@ Your documents are saved only in your browser (`localStorage`). There's no accou
 
 ## Stack
 
-React + Vite frontend; one Node endpoint (`scan.js`) that runs as a Vercel function (`api/scan.js`) in production and as Vite middleware in dev; OpenAI and Tesseract.js for reading documents.
+React + Vite frontend; Node endpoints in `api/` (`session.js` for sign-in, `scan.js`) that run as Vercel functions in production and as Vite middleware in dev; OpenAI and Tesseract.js for reading documents.
 
 ## Run locally
 
 ```sh
 npm install
-cp .env.example .env   # then set OPENAI_API_KEY
+cp .env.example .env   # then set OPENAI_API_KEY, DEMO_USER, DEMO_PASS, AUTH_SECRET
 npm run dev
 npm test
 ```
 
 ## Deploy
 
-Deploys to Vercel as-is. Set `OPENAI_API_KEY` in the project's environment variables.
+Deploys to Vercel as-is. Set `OPENAI_API_KEY`, `DEMO_USER`, `DEMO_PASS` and `AUTH_SECRET` in the project's environment variables.
 
 See [project.md](project.md) for the full product and design spec.

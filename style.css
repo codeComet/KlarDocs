@@ -208,3 +208,12 @@ input[type=checkbox] { accent-color: var(--plum); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* Login */
+.login { min-height: 100vh; display: grid; place-items: center; padding: 22px; background: var(--plum); }
+.login .modal { width: min(400px, 100%); }
+.login h1 { margin: 0; font-size: 26px; display: flex; align-items: center; gap: 10px; color: var(--plum); }
+.login .alert { margin: 0; }
+.masthead-actions { align-items: center; }
+button.signout { min-height: 34px; padding: 6px 12px; font-size: 13px; background: transparent; border-color: #ffffff40; color: #fff; }
+button.signout:hover { background: #ffffff1a; }

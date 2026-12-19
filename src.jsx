@@ -25,7 +25,7 @@ function download(x, n) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function App() {
+function App({onSignOut}) {
   const [docs, setDocs] = useState(loadDocs);
   const [edit, setEdit] = useState(null);
   const [reminder, setReminder] = useState(null);
@@ -63,6 +63,7 @@ function App() {
     try {
       const {sourceImage, width, height} = await compressImage(file);
       const res = await fetch('/api/scan', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({image: sourceImage, width, height}), signal: AbortSignal.timeout(35000)});
+      if (res.status === 401) return onSignOut();
       const j = await res.json().catch(() => ({error: 'The scan service returned an unreadable response.'}));
       if (!res.ok) throw Error(j.error);
       setEdit(normalize({...j, sourceImage, confidence: Number.isFinite(j.confidence) ? j.confidence : 0}));
@@ -86,7 +87,10 @@ function App() {
           <h1><span className="logo" aria-hidden="true">K</span>KlarDocs</h1>
           <p>Your Austrian paperwork, deadlines and next steps — in English.</p>
         </div>
-        <span className="pill">Demo mode</span>
+        <div className="row masthead-actions">
+          <span className="pill">Demo mode</span>
+          <button className="signout" onClick={() => fetch('/api/session', {method: 'DELETE'}).finally(onSignOut)}>Sign out</button>
+        </div>
       </div>
     </header>
 
@@ -329,4 +333,44 @@ function Badge({date}) {
   return <b className={'badge ' + tone(n)}>{countdown(n)}</b>;
 }
 
-createRoot(document.getElementById('root')).render(<App/>);
+// undefined = still checking the session cookie, null = signed out.
+function Root() {
+  const [user, setUser] = useState();
+  useEffect(() => {
+    fetch('/api/session').then(r => r.json()).then(j => setUser(j.user || null), () => setUser(null));
+  }, []);
+  if (user === undefined) return null;
+  return user ? <App onSignOut={() => setUser(null)}/> : <Login onLogin={setUser}/>;
+}
+
+function Login({onLogin}) {
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async e => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/session', {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({user: f.get('user'), pass: f.get('pass')})});
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw Error(j.error || 'Could not sign in. Try again.');
+      onLogin(j.user);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+  return <main className="login">
+    <form className="modal form" onSubmit={submit}>
+      <h1><span className="logo" aria-hidden="true">K</span>KlarDocs</h1>
+      <p className="muted">Your Austrian paperwork, deadlines and next steps — in English. Sign in to continue.</p>
+      {error && <p className="alert" role="alert">{error}</p>}
+      <label>Username<input name="user" autoComplete="username" required autoFocus/></label>
+      <label>Password<input name="pass" type="password" autoComplete="current-password" required/></label>
+      <button disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    </form>
+  </main>;
+}
+
+createRoot(document.getElementById('root')).render(<Root/>);
