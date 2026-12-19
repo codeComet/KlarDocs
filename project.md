@@ -45,6 +45,10 @@ KlarDocs helps anyone understand official paperwork from any country, in any lan
 - Delete account: asks for the current password and an explicit checkbox. Erases the user record, email claim, every document, every image and the saved settings (API key), then signs out. The username and email become free again.
 - Sessions carry a per-account `sid` stored in the user record. A password change or reset rotates it, and deletion removes it, so old cookies stop working immediately (also on a re-registered username).
 
+### Feedback
+
+Masthead “Feedback” opens a form (5–5,000 characters, signed-in users only, 5 per hour). `api/feedback.js` emails it via Resend to `FEEDBACK_TO` (default hello@devbishal.com), with the subject “KlarDocs feedback from <username>” and the user's account email as reply-to.
+
 ### Built-in samples
 
 Five fictional sample records from different countries: residence permit (Germany), health insurance (France), enrolment and tuition (Netherlands), certificate of residence (Japan), tax reminder (Spain). Sample buttons open the same review screen; “Load all 5 samples” adds samples while keeping user-saved documents. Samples work without an AI key.
@@ -109,7 +113,7 @@ Persistence: Upstash Redis. `user:<name>` holds email, verified flag, the scrypt
 - `vault.js`: browser-side key derivation and AES-GCM encryption (tested by `vault.test.js`).
 - `auth.js`, `db.js`, `mail.js`: accounts, email tokens, key escrow, signed session cookie, rate limits, Upstash REST client, Resend mailer.
 - `public/privacy.html`: privacy policy (operator: Redwan Alam Bishal, contact hello@devbishal.com).
-- `api/session.js`, `api/docs.js`, `api/scan.js`: endpoints (tested by `api.test.js` against an in-memory Redis).
+- `api/session.js`, `api/docs.js`, `api/scan.js`, `api/feedback.js`: endpoints (tested by `api.test.js` against an in-memory Redis).
 - `.env.example`: env template (`AUTH_SECRET`, Upstash URL/token). `.env` is ignored by Git.
 
 ## Setup

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import session from './api/session.js';
 import docs from './api/docs.js';
 import scan from './api/scan.js';
+import feedback from './api/feedback.js';
 
 // In-memory stand-ins for the Upstash REST pipeline and the Resend API.
 const store = new Map();
@@ -152,4 +153,17 @@ test('scan requires a session and a provider key; login is rate limited', async 
   let last;
   for (let i = 0; i < 21; i++) last = await post({mode: 'login', user: 'bob', auth: A}, {ip: '9.9.9.9'});
   assert.equal(last.status, 429);
+});
+
+test('feedback goes to the owner with the user as reply-to', async () => {
+  assert.equal((await call(feedback, {method: 'POST', body: {message: 'Hello there'}})).status, 401);
+  const bob = (await post({mode: 'login', user: 'bob', auth: B}, {ip: '8.8.8.1'})).cookie;
+  assert.equal((await call(feedback, {method: 'POST', cookie: bob, body: {message: 'hi'}})).status, 400);
+  const r = await call(feedback, {method: 'POST', cookie: bob, body: {message: 'The date picker is confusing'}});
+  assert.equal(r.status, 200);
+  const m = mail.at(-1);
+  assert.deepEqual([m.to[0], m.reply_to, m.subject], ['hello@devbishal.com', 'bob@example.com', 'KlarDocs feedback from bob']);
+  assert.match(m.text, /The date picker is confusing/);
+  for (let i = 0; i < 4; i++) await call(feedback, {method: 'POST', cookie: bob, body: {message: 'again ' + i}});
+  assert.equal((await call(feedback, {method: 'POST', cookie: bob, body: {message: 'one too many'}})).status, 429);
 });

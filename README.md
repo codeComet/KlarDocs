@@ -16,6 +16,7 @@ KlarDocs helps anyone dealing with official paperwork in a language they don't r
 - **Accounts:** a username plus an email (one account per email), confirmed by a link before first sign-in.
 - **Encrypted documents:** your password never leaves the browser. It is turned (PBKDF2, 600k rounds) into a login key, and documents, scanned images and your AI key are encrypted with AES-GCM in the browser before upload.
 - **Forgot password:** a reset link goes to your email. Your documents stay intact because the server keeps a copy of your encryption key, sealed with a separate server secret, and uses it only to finish a reset. This also means the operator could technically decrypt documents; the [privacy policy](public/privacy.html) says so plainly.
+- **Feedback:** the header's Feedback button emails your message to the operator; replies go to your account email.
 - **Settings → Account:** change password (signs out other devices) or delete the account (erases everything, frees the email).
 - **Bring your own AI key.** Scanning uses your own OpenAI, Google Gemini or Anthropic Claude API key, which you add in Settings. Where to get one:
   - OpenAI: https://platform.openai.com/api-keys

@@ -32,6 +32,7 @@
   <li><strong>A hash of your login key.</strong> Your password never leaves your browser. The browser derives a login key from it, and we store only a salted hash (scrypt) of that key.</li>
   <li><strong>Your documents, scanned images and settings, encrypted.</strong> Each account has its own random encryption key. Your browser encrypts documents, images and settings (including your AI provider API key) with it before uploading, so our database holds only encrypted data.</li>
   <li><strong>A server-side copy of your encryption key, itself encrypted with a separate server secret.</strong> This is what makes "Forgot password?" work without losing your documents. It also means that KlarDocs could technically decrypt your documents. We use this copy only to restore your access after you complete an email password reset. We never use it to read, analyse or share your documents.</li>
+  <li><strong>Feedback you send.</strong> If you use the Feedback form, your message, username and account email are emailed to us so we can reply. We keep these emails only as long as needed to handle your feedback.</li>
   <li><strong>Short-lived security counters.</strong> Your IP address or username is counted for up to 1 hour to limit sign-in, sign-up and scan attempts (brute-force protection), then deleted automatically.</li>
 </ul>
 

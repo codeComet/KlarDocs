@@ -42,6 +42,7 @@ function App({session, onSignOut}) {
   const [ready, setReady] = useState(false);
   const [settings, setSettings] = useState({provider: 'openai', keys: {}});
   const [showSettings, setShowSettings] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
   const [edit, setEdit] = useState(null);
   const [reminder, setReminder] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -146,6 +147,7 @@ function App({session, onSignOut}) {
         </div>
         <div className="row masthead-actions">
           <span className="pill">{session.user}</span>
+          <button className="signout" onClick={() => setShowFeedback(true)}>Feedback</button>
           <button className="signout" onClick={() => setShowSettings(true)}>Settings</button>
           <button className="signout" onClick={onSignOut}>Sign out</button>
         </div>
@@ -261,6 +263,8 @@ function App({session, onSignOut}) {
       <div className="modal-head"><h2>{preview.title}</h2><button className="ghost" onClick={() => setPreview(null)}>Close</button></div>
       <EvidencePreview image={preview.sourceImage} boxes={preview.evidence_boxes}/>
     </Modal>}
+
+    {showFeedback && <Feedback call={call} onClose={() => setShowFeedback(false)}/>}
 
     {showSettings && <Settings settings={settings} onSave={saveSettings} onClose={() => setShowSettings(false)} session={session} call={call} onSignOut={onSignOut}/>}
 
@@ -426,6 +430,40 @@ function Settings({settings, onSave, onClose, session, call, onSignOut}) {
       </div>
     </form>
     <Account session={session} call={call} onSignOut={onSignOut}/>
+  </Modal>;
+}
+
+function Feedback({call, onClose}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
+  const submit = async e => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await call('/api/feedback', {method: 'POST', body: {message: new FormData(e.target).get('message')}});
+      setSent(true);
+    } catch (err) {
+      setError(err.message);
+    }
+    setBusy(false);
+  };
+  return <Modal label="Send feedback" onClose={onClose}>
+    <div className="modal-head"><h2>Send feedback</h2><button className="ghost" onClick={onClose}>Close</button></div>
+    {sent ? <>
+      <p className="success" role="status">Thanks! Your feedback was sent. If you asked something, we’ll reply to your account email.</p>
+      <div className="modal-foot"><button onClick={onClose}>Done</button></div>
+    </> : <form className="form" onSubmit={submit}>
+      <p className="muted">Found a bug, missing a feature, or something unclear? Tell us. We read every message.</p>
+      {error && <p className="alert" role="alert">{error}</p>}
+      <label>Your feedback<textarea name="message" rows="6" required minLength={5} maxLength={5000} autoFocus placeholder="What works, what doesn't, what you'd like to see…"/></label>
+      <small className="help">We’ll see your username and account email so we can reply. Please don’t include personal document details.</small>
+      <div className="modal-foot">
+        <button type="button" className="ghost" onClick={onClose}>Cancel</button>
+        <button disabled={busy}>{busy ? 'Sending…' : 'Send feedback'}</button>
+      </div>
+    </form>}
   </Modal>;
 }
 
