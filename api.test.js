@@ -30,7 +30,7 @@ globalThis.fetch = async (url, {body}) => {
   assert.ok(String(url).endsWith('/pipeline'));
   return new Response(JSON.stringify(JSON.parse(body).map(c => ({result: run(c)}))));
 };
-Object.assign(process.env, {KV_REST_API_URL: 'https://kv.test', KV_REST_API_TOKEN: 't', AUTH_SECRET: 's3cret', ESCROW_SECRET: 'escrow', RESEND_API_KEY: 'r', APP_URL: 'https://app.test'});
+Object.assign(process.env, {KV_REST_API_URL: 'https://kv.test', KV_REST_API_TOKEN: 't', AUTH_SECRET: 's3cret', ESCROW_SECRET: 'escrow', RESEND_API_KEY: 'r', RESEND_EMAIL_DOMAIN: 'mail.test', APP_URL: 'https://app.test'});
 
 async function call(handler, {method = 'GET', url = '/', body, cookie = '', ip = '1.1.1.1'} = {}) {
   const res = {headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(b) { this.body = JSON.parse(b); }};

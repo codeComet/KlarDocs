@@ -54,6 +54,6 @@ Deploys to Vercel as-is. The project needs:
 - `ESCROW_SECRET`, which seals the reset copy of each user's key. Never rotate it, or email resets break.
 - `APP_URL`, the public URL used in email links.
 - An Upstash Redis store (`KV_REST_API_URL`, `KV_REST_API_TOKEN`).
-- Resend (`RESEND_API_KEY`, plus `EMAIL_FROM` on a verified domain).
+- Resend (`RESEND_API_KEY`, `RESEND_EMAIL_DOMAIN`), connected through the Vercel integration. Mail is sent from `noreply@<that domain>`.
 
 See [project.md](project.md) for the full product and design spec.
