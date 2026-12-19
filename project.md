@@ -9,7 +9,8 @@ KlarDocs helps international students in Linz understand Austrian paperwork and 
 - Primary user: international student at JKU Linz.
 - Interface language: English. German titles stay visible as reference.
 - Multi-user: open sign-up with username + password. No authority submissions, payments, or chat assistant.
-- End-to-end encryption: the browser derives a login key and an AES-GCM key from the password (PBKDF2-SHA256, 600k rounds, salt = username). Documents, source images and settings (including the user's AI key) are encrypted client-side; the server stores only ciphertext. No password recovery; sign-up requires acknowledging this.
+- End-to-end encryption: documents, source images and settings (including the user's AI key) are encrypted client-side with a random AES-GCM data key; the server stores only ciphertext. The data key is wrapped twice: by a key derived from the password and by one derived from a recovery code (PBKDF2-SHA256, 600k rounds, salt = username; each derivation also yields an auth key the server stores only as a scrypt hash).
+- Forgot password: sign-up shows a one-time recovery code (20 chars, about 100 bits, copy/download, must confirm it was saved). "Forgot password?" asks for username, code and new password. The browser unwraps the data key with the code and re-wraps it under the new password, so documents survive. Password and code both lost means the data is unrecoverable by design.
 - Bring your own key: each user picks OpenAI, Google Gemini or Anthropic Claude in Settings and pastes their own key (help text links to each provider's key page). Uploaded images and the key pass through `/api/scan` to the provider and OCR, and are never stored or logged.
 
 ## Main flows
@@ -62,7 +63,7 @@ Saved document records include:
 - `evidence_boxes`: optional array of `{field,label,x,y,width,height}` with normalized 0–1000 coordinates.
 - Optional sample marker.
 
-Persistence: Upstash Redis. `user:<name>` holds a scrypt hash of the login key; `docs:<name>` is a hash of id → ciphertext (id `settings` holds encrypted settings); `img:<name>:<id>` holds the encrypted source image. Limits: 500 documents, 100 KB per record, 3 MB per image. The browser keeps the encryption key in `localStorage.kd_key` until sign-out so reloads don't ask for the password. Rate limits: 5 sign-ups/hour and 20 logins/15 min per IP, 50 logins/hour per user, 60 scans/hour per user.
+Persistence: Upstash Redis. `user:<name>` holds scrypt hashes of the password and recovery auth keys and the data key wrapped by each; `docs:<name>` is a hash of id → ciphertext (id `settings` holds encrypted settings); `img:<name>:<id>` holds the encrypted source image. Limits: 500 documents, 100 KB per record, 3 MB per image. The browser keeps the encryption key in `localStorage.kd_key` until sign-out so reloads don't ask for the password. Rate limits: 5 sign-ups/hour and 20 logins/15 min per IP, 50 logins/hour per user, 10 recovery attempts/hour per IP and per user, 60 scans/hour per user.
 
 ## Dashboard behavior
 
@@ -118,7 +119,7 @@ Open the local URL printed by Vite (default `http://127.0.0.1:5173/`). Restart V
 - Live vision requires network access, a valid key, and model availability.
 - Vision summaries and classifications can be wrong. Users must review details before saving.
 - Highlights only appear where OCR finds the matching text; a checklist box needs both its heading and last item found.
-- A forgotten password cannot be reset; the encrypted documents are unrecoverable by design. Changing a password and deleting an account are not built yet.
+- Losing both the password and the recovery code makes the documents unrecoverable by design. In-app password change, recovery-code regeneration and account deletion are not built yet. Existing sessions stay valid for up to 7 days after a password reset.
 - If an upload fails, the app shows an error and keeps the review open instead of losing the record.
 - Sample previews are rendered HTML, not original scans.
 - No formal accessibility audit or external security audit. Deployed on Vercel at https://klardocs-omega.vercel.app.

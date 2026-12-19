@@ -21,16 +21,26 @@ const same = (a, b) => {
 };
 const hash = async (auth, salt) => (await scrypt(auth, salt, 32)).toString('hex');
 
-export async function register(user, auth) {
-  const salt = randomBytes(16).toString('hex');
-  const [ok] = await redis(['SET', `user:${user}`, JSON.stringify({salt, hash: await hash(auth, salt), created: Date.now()}), 'NX']);
+// Record: hash of the password auth key and of the recovery auth key, plus the data key wrapped by each (ciphertext).
+export async function register(user, {auth, wrapped, rauth, rwrapped}) {
+  const salt = randomBytes(16).toString('hex'), rsalt = randomBytes(16).toString('hex');
+  const rec = {salt, hash: await hash(auth, salt), wrapped, rsalt, rhash: await hash(rauth, rsalt), rwrapped, created: Date.now()};
+  const [ok] = await redis(['SET', `user:${user}`, JSON.stringify(rec), 'NX']);
   return ok === 'OK';
 }
 
-export async function verify(user, auth) {
+// Returns the user record when the secret matches its password (or recovery) hash, else null.
+export async function verify(user, secret, recovery = false) {
   const [raw] = await redis(['GET', `user:${user}`]);
-  const rec = raw ? JSON.parse(raw) : {salt: '00', hash: ''}; // still hash on unknown users so timing doesn't reveal them
-  return same(await hash(auth, rec.salt), rec.hash) && !!raw;
+  const rec = raw ? JSON.parse(raw) : {};
+  const [salt, expected] = recovery ? [rec.rsalt, rec.rhash] : [rec.salt, rec.hash];
+  const ok = same(await hash(secret, salt || '00'), expected); // still hash on unknown users so timing doesn't reveal them
+  return raw && ok ? rec : null;
+}
+
+export async function setPassword(user, rec, auth, wrapped) {
+  const salt = randomBytes(16).toString('hex');
+  await redis(['SET', `user:${user}`, JSON.stringify({...rec, salt, hash: await hash(auth, salt), wrapped})]);
 }
 
 // Fixed-window counter per client IP (Vercel sets x-forwarded-for) or per user.

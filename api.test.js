@@ -33,15 +33,19 @@ async function call(handler, {method = 'GET', url = '/', body, cookie = '', ip =
   await handler({method, url, body, headers: {cookie, 'x-forwarded-for': ip}}, res);
   return {status: res.statusCode, body: res.body, cookie: (res.headers['set-cookie'] || '').split(';')[0]};
 }
-const A = 'a'.repeat(64), B = 'b'.repeat(64);
+const A = 'a'.repeat(64), B = 'b'.repeat(64), R = 'c'.repeat(64), W = 'V'.repeat(60), RW = 'R'.repeat(60);
+const signup = (user, auth, ip) => call(session, {method: 'POST', body: {mode: 'signup', user, auth, wrapped: W, rauth: R, rwrapped: RW}, ip});
 
 test('signup, duplicate, login, wrong password', async () => {
-  const s = await call(session, {method: 'POST', body: {mode: 'signup', user: 'Alice', auth: A}});
+  const s = await signup('Alice', A);
   assert.equal(s.status, 200);
   assert.equal(s.body.user, 'alice');
   assert.equal((await call(session, {cookie: s.cookie})).body.user, 'alice');
-  assert.equal((await call(session, {method: 'POST', body: {mode: 'signup', user: 'alice', auth: B}})).status, 409);
-  assert.equal((await call(session, {method: 'POST', body: {mode: 'login', user: 'alice', auth: A}})).status, 200);
+  assert.equal((await signup('alice', B)).status, 409);
+  assert.equal((await call(session, {method: 'POST', body: {mode: 'signup', user: 'carol', auth: A}})).status, 400);
+  const ok = await call(session, {method: 'POST', body: {mode: 'login', user: 'alice', auth: A}});
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.wrapped, W);
   assert.equal((await call(session, {method: 'POST', body: {mode: 'login', user: 'alice', auth: B}})).status, 401);
   assert.equal((await call(session, {method: 'POST', body: {mode: 'login', user: 'nobody', auth: A}})).status, 401);
   assert.equal((await call(session, {method: 'POST', body: {mode: 'login', user: 'x', auth: 'short'}})).status, 400);
@@ -50,7 +54,7 @@ test('signup, duplicate, login, wrong password', async () => {
 
 test('docs are per-user and validated', async () => {
   const alice = (await call(session, {method: 'POST', body: {mode: 'login', user: 'alice', auth: A}})).cookie;
-  const bob = (await call(session, {method: 'POST', body: {mode: 'signup', user: 'bob', auth: B}, ip: '2.2.2.2'})).cookie;
+  const bob = (await signup('bob', B, '2.2.2.2')).cookie;
   assert.equal((await call(docs, {method: 'PUT', cookie: alice, body: {id: '1', data: 'Q0lQSEVS', image: 'SU1H'}})).status, 200);
   assert.equal((await call(docs, {method: 'PUT', cookie: alice, body: {id: '../x', data: 'Q0lQSEVS'}})).status, 400);
   assert.equal((await call(docs, {method: 'PUT', cookie: alice, body: {id: '2', data: '<script>'}})).status, 400);
@@ -73,4 +77,24 @@ test('scan requires a session and a provider key; login is rate limited', async 
   let last;
   for (let i = 0; i < 21; i++) last = await call(session, {method: 'POST', body: {mode: 'login', user: 'alice', auth: B}, ip: '9.9.9.9'});
   assert.equal(last.status, 429);
+});
+
+test('recovery code resets the password and keeps the wrapped key', async () => {
+  const post = (body, ip = '4.4.4.4') => call(session, {method: 'POST', body: {user: 'dora', ...body}, ip});
+  await signup('dora', A, '4.4.4.4');
+  assert.equal((await post({mode: 'recover', rauth: B})).status, 401);
+  assert.equal((await post({mode: 'recover', rauth: A})).status, 401, 'password key must not work as recovery key');
+  const r = await post({mode: 'recover', rauth: R});
+  assert.equal(r.status, 200);
+  assert.equal(r.body.rwrapped, RW);
+  assert.equal(r.cookie, '', 'recover alone must not sign in');
+  const NEW = 'd'.repeat(64), NW = 'N'.repeat(60);
+  assert.equal((await post({mode: 'reset', rauth: B, auth: NEW, wrapped: NW})).status, 401);
+  const reset = await post({mode: 'reset', rauth: R, auth: NEW, wrapped: NW});
+  assert.equal(reset.status, 200);
+  assert.ok(reset.cookie.startsWith('kd_session='));
+  assert.equal((await post({mode: 'login', auth: A})).status, 401);
+  const login = await post({mode: 'login', auth: NEW});
+  assert.equal(login.body.wrapped, NW);
+  assert.equal((await post({mode: 'recover', rauth: R})).body.rwrapped, RW, 'recovery code keeps working');
 });

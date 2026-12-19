@@ -15,7 +15,7 @@ KlarDocs helps international students in Austria make sense of German paperwork.
 
 - **End-to-end encrypted.** Your password never leaves the browser. It is turned (PBKDF2, 600k rounds) into a login key and a separate encryption key. Every document, scanned image and API key is encrypted with AES-GCM in your browser before it is uploaded, so the server stores only ciphertext it cannot read.
 - **Your history follows you.** Sign in on any device and your documents are decrypted there.
-- **No password reset.** Because only you hold the key, a forgotten password means the saved documents cannot be recovered.
+- **Forgot password? Use your recovery code.** At sign-up you get a one-time recovery code (copy or download it). On the sign-in page, "Forgot password?" takes the code and a new password, and your documents stay intact. Documents are encrypted with a random data key stored twice: wrapped by your password and wrapped by the recovery code. A reset re-wraps that key under the new password. Lose both the password and the code, and nobody, including the server, can decrypt the documents.
 - **Bring your own AI key.** Scanning uses your own OpenAI, Google Gemini or Anthropic Claude API key, which you add in Settings. Where to get one:
   - OpenAI: https://platform.openai.com/api-keys
   - Google Gemini (has a free tier): https://aistudio.google.com/apikey
