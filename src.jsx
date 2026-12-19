@@ -145,17 +145,11 @@ function App({session, onSignOut}) {
           <h1><span className="logo" aria-hidden="true">K</span>KlarDocs</h1>
           <p>Official documents in any language, explained in plain English, with every deadline tracked.</p>
         </div>
-        <div className="row masthead-actions">
-          <span className="pill">{session.user}</span>
-          <button className="signout" onClick={() => setShowFeedback(true)}>Feedback</button>
-          <button className="signout" onClick={() => setShowSettings(true)}>Settings</button>
-          <button className="signout" onClick={onSignOut}>Sign out</button>
-        </div>
+        <UserMenu user={session.user} items={[['Settings', () => setShowSettings(true)], ['Feedback', () => setShowFeedback(true)], ['Sign out', onSignOut]]}/>
       </div>
     </header>
 
     <main className="wrap">
-      <p className="notice">Documents are encrypted in your browser before they are saved. <a href="/privacy.html">Privacy policy</a></p>
       {msg && <p className="alert" role="alert">{msg}</p>}
 
       <div className="hero">
@@ -252,6 +246,8 @@ function App({session, onSignOut}) {
         </div>
       </section>
     </main>
+
+    <footer className="wrap footer">Documents are encrypted in your browser before they are saved. <a href="/privacy.html">Privacy policy</a></footer>
 
     {loading && <div className="shade" role="status" aria-live="polite">
       <div className="modal loading"><span className="loader" aria-hidden="true"/><h2>Reading your document…</h2><p>Uploading securely, then checking dates and next steps.</p></div>
@@ -396,6 +392,22 @@ function EvidencePreview({image, boxes = []}) {
 function Badge({date}) {
   const n = daysUntil(date);
   return <b className={'badge ' + tone(n)}>{countdown(n)}</b>;
+}
+
+// Native <details> gives keyboard and screen-reader support; we only add closing on outside click and after a choice.
+function UserMenu({user, items}) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const close = e => { if (ref.current && !ref.current.contains(e.target)) ref.current.open = false; };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, []);
+  return <details className="usermenu" ref={ref}>
+    <summary aria-label={`Account menu for ${user}`}><span className="avatar" aria-hidden="true">{user[0].toUpperCase()}</span><span className="usermenu-name">{user}</span></summary>
+    <div className="usermenu-list">
+      {items.map(([label, run]) => <button key={label} className="ghost" onClick={() => { ref.current.open = false; run(); }}>{label}</button>)}
+    </div>
+  </details>;
 }
 
 function Settings({settings, onSave, onClose, session, call, onSignOut}) {
