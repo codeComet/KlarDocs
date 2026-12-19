@@ -422,7 +422,9 @@ function Settings({settings, onSave, onClose, session, call, onSignOut}) {
     try { await onSave(draft); } catch (err) { setError(err.message); setBusy(false); }
   };
   return <Modal label="Settings" onClose={onClose}>
-    <div className="modal-head"><h2>AI provider</h2><button className="ghost" onClick={onClose}>Close</button></div>
+    <div className="modal-head"><h2>Settings</h2><button className="ghost" onClick={onClose}>Close</button></div>
+    <details className="acc" name="settings" open>
+    <summary>AI provider</summary>
     <p className="muted">KlarDocs reads your documents with your own AI account, so you pay your provider directly for what you scan (usually a fraction of a cent per document).</p>
     {error && <p className="alert" role="alert">{error}</p>}
     <form className="form" onSubmit={submit}>
@@ -441,6 +443,7 @@ function Settings({settings, onSave, onClose, session, call, onSignOut}) {
         <button disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </div>
     </form>
+    </details>
     <Account session={session} call={call} onSignOut={onSignOut}/>
   </Modal>;
 }
@@ -481,11 +484,10 @@ function Feedback({call, onClose}) {
 
 // Password change re-wraps the same data key, so documents stay readable.
 function Account({session, call, onSignOut}) {
-  const [open, setOpen] = useState(null); // 'password' | 'delete'
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState('');
-  const toggle = m => { setOpen(open === m ? null : m); setError(''); setDone(''); };
+  const reset = () => { setError(''); setDone(''); };
   const run = fn => async e => {
     e.preventDefault();
     setBusy(true);
@@ -501,7 +503,7 @@ function Account({session, call, onSignOut}) {
     const fresh = await deriveKeys(session.user, next);
     await call('/api/session', {method: 'POST', body: {mode: 'change', auth: current.auth, newAuth: fresh.auth, wrapped: await encrypt(fresh.key, session.key)}});
     form.reset();
-    setOpen(null);
+    form.closest('details').open = false;
     setDone('Password changed. You were signed out on your other devices.');
   });
   const deleteAccount = run(async f => {
@@ -509,27 +511,28 @@ function Account({session, call, onSignOut}) {
     await call('/api/session', {method: 'POST', body: {mode: 'delete', auth: current.auth}});
     onSignOut();
   });
-  return <section className="account" aria-labelledby="account-h">
-    <h3 id="account-h">Account · {session.user}</h3>
+  return <>
     {done && <p className="success" role="status">{done}</p>}
-    <div className="row">
-      <button type="button" className="secondary" aria-expanded={open === 'password'} onClick={() => toggle('password')}>Change password</button>
-      <button type="button" className="ghost danger" aria-expanded={open === 'delete'} onClick={() => toggle('delete')}>Delete account</button>
-    </div>
     {error && <p className="alert" role="alert">{error}</p>}
-    {open === 'password' && <form className="form" onSubmit={changePassword}>
+    <details className="acc" name="settings" onToggle={reset}>
+    <summary>Change password</summary>
+    <form className="form" onSubmit={changePassword}>
       <label>Current password<input name="current" type="password" autoComplete="current-password" required/></label>
       <label>New password<input name="next" type="password" autoComplete="new-password" required minLength={10}/><small className="help">At least 10 characters.</small></label>
       <label>Confirm new password<input name="confirm" type="password" autoComplete="new-password" required/></label>
       <button disabled={busy}>{busy ? 'Changing…' : 'Change password'}</button>
-    </form>}
-    {open === 'delete' && <form className="form danger-zone" onSubmit={deleteAccount}>
+    </form>
+    </details>
+    <details className="acc acc-danger" name="settings" onToggle={reset}>
+    <summary>Delete account</summary>
+    <form className="form danger-zone" onSubmit={deleteAccount}>
       <p><strong>This permanently deletes your account, every saved document and image, and your saved API key.</strong> It cannot be undone.</p>
       <label>Current password<input name="current" type="password" autoComplete="current-password" required/></label>
       <label className="check"><input type="checkbox" required/> <span>Yes, delete my account and all my documents.</span></label>
       <button className="delete" disabled={busy}>{busy ? 'Deleting…' : 'Delete my account'}</button>
-    </form>}
-  </section>;
+    </form>
+    </details>
+  </>;
 }
 
 // undefined = still checking, null = signed out. The encryption key stays in this browser until sign-out so a reload doesn't ask for the password.
