@@ -86,12 +86,14 @@ export default async function handler(req, res) {
       const email = normalizeEmail(body.email);
       if (!EMAIL_RE.test(email) || email.length > 254) return send(res, 400, {error: 'Enter a valid email address.'});
       if (!isWrapped(body.wrapped) || typeof body.escrow !== 'string' || !KEY_RE.test(body.escrow)) return send(res, 400, {error: 'Invalid request.'});
-      if (await limited(req, 'signup', 5, 3600)) return send(res, 429, {error: 'Too many new accounts from this network. Try again in an hour.'});
+      // Only successful sign-ups count, so a taken username or email doesn't use up the limit.
+      if (await limited(req, 'signup', 5, 3600, undefined, false)) return send(res, 429, {error: 'Too many new accounts from this network. Try again in an hour.'});
       // Check before reserving the username and email, so a missing mail setup can't leave them claimed for a day.
       if (!process.env.RESEND_API_KEY) return send(res, 503, {error: 'Sign-up is temporarily unavailable. Try again later.'});
       const result = await register(user, {...body, email});
       if (result === 'email-taken') return send(res, 409, {error: 'An account with this email already exists. Sign in, or use “Forgot password?”.'});
       if (result === 'user-taken') return send(res, 409, {error: 'That username is taken.'});
+      await limited(req, 'signup', 5, 3600);
       await sendVerification(user, email);
       return send(res, 200, {verify: true, email});
     }

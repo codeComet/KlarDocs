@@ -117,9 +117,11 @@ export async function readToken(kind, token, consume = false) {
 }
 
 // Fixed-window counter per client IP (Vercel sets x-forwarded-for) or per user/email.
-export async function limited(req, kind, max, windowSec, who) {
+// count=false only checks the limit; count it later with limited(..., true) once the action succeeds.
+export async function limited(req, kind, max, windowSec, who, count = true) {
   who ??= String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').split(',')[0].trim();
   const key = `rl:${kind}:${who}`;
+  if (!count) return Number((await redis(['GET', key]))[0] ?? 0) >= max;
   const [n] = await redis(['INCR', key], ['EXPIRE', key, windowSec, 'NX']);
   return n > max;
 }

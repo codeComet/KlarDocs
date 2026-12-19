@@ -167,3 +167,11 @@ test('feedback goes to the owner with the user as reply-to', async () => {
   for (let i = 0; i < 4; i++) await call(feedback, {method: 'POST', cookie: bob, body: {message: 'again ' + i}});
   assert.equal((await call(feedback, {method: 'POST', cookie: bob, body: {message: 'one too many'}})).status, 429);
 });
+
+test('signup limit counts only successful sign-ups', async () => {
+  const ip = '9.9.9.9';
+  assert.equal((await signup('rl0', 'rl0@example.com', A, ip)).status, 200);
+  for (let i = 0; i < 6; i++) assert.equal((await signup('rl0', `x${i}@example.com`, A, ip)).status, 409, 'taken username does not count');
+  for (let i = 1; i < 5; i++) assert.equal((await signup(`rl${i}`, `rl${i}@example.com`, A, ip)).status, 200);
+  assert.equal((await signup('rl5', 'rl5@example.com', A, ip)).status, 429, '6th successful sign-up is blocked');
+});
