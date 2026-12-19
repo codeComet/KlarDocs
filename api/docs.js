@@ -8,7 +8,7 @@ const MAX_DOCS = 500, MAX_DATA = 100_000, MAX_IMAGE = 3_000_000;
 
 export default async function handler(req, res) {
   try {
-    const user = sessionUser(req);
+    const {user} = await sessionUser(req) ?? {};
     if (!user) return send(res, 401, {error: 'Please sign in again.'});
     const id = new URL(req.url, 'http://x').searchParams.get('id');
     const docsKey = `docs:${user}`, imgKey = `img:${user}:${id}`;

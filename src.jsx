@@ -261,7 +261,7 @@ function App({session, onSignOut}) {
       <EvidencePreview image={preview.sourceImage} boxes={preview.evidence_boxes}/>
     </Modal>}
 
-    {showSettings && <Settings settings={settings} onSave={saveSettings} onClose={() => setShowSettings(false)}/>}
+    {showSettings && <Settings settings={settings} onSave={saveSettings} onClose={() => setShowSettings(false)} session={session} call={call} onSignOut={onSignOut}/>}
 
     {reminder && <Modal label="Calendar reminder" onClose={() => setReminder(null)}>
       <h2>Add a reminder?</h2>
@@ -393,7 +393,7 @@ function Badge({date}) {
   return <b className={'badge ' + tone(n)}>{countdown(n)}</b>;
 }
 
-function Settings({settings, onSave, onClose}) {
+function Settings({settings, onSave, onClose, session, call, onSignOut}) {
   const [draft, setDraft] = useState({provider: settings.provider || 'openai', keys: {...settings.keys}});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -424,7 +424,61 @@ function Settings({settings, onSave, onClose}) {
         <button disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </div>
     </form>
+    <Account session={session} call={call} onSignOut={onSignOut}/>
   </Modal>;
+}
+
+// Password change re-wraps the same data key, so documents and the recovery code stay valid.
+function Account({session, call, onSignOut}) {
+  const [open, setOpen] = useState(null); // 'password' | 'delete'
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+  const toggle = m => { setOpen(open === m ? null : m); setError(''); setDone(''); };
+  const run = fn => async e => {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try { await fn(new FormData(e.target), e.target); } catch (err) { setError(err.message); }
+    setBusy(false);
+  };
+  const changePassword = run(async (f, form) => {
+    const next = f.get('next');
+    if (next.length < 10) throw Error('Use at least 10 characters for your new password.');
+    if (next !== f.get('confirm')) throw Error('The new passwords do not match.');
+    const current = await deriveKeys(session.user, f.get('current'));
+    const fresh = await deriveKeys(session.user, next);
+    await call('/api/session', {method: 'POST', body: {mode: 'change', auth: current.auth, newAuth: fresh.auth, wrapped: await encrypt(fresh.key, session.key)}});
+    form.reset();
+    setOpen(null);
+    setDone('Password changed. You were signed out on your other devices. Your recovery code still works.');
+  });
+  const deleteAccount = run(async f => {
+    const current = await deriveKeys(session.user, f.get('current'));
+    await call('/api/session', {method: 'POST', body: {mode: 'delete', auth: current.auth}});
+    onSignOut();
+  });
+  return <section className="account" aria-labelledby="account-h">
+    <h3 id="account-h">Account · {session.user}</h3>
+    {done && <p className="success" role="status">{done}</p>}
+    <div className="row">
+      <button type="button" className="secondary" aria-expanded={open === 'password'} onClick={() => toggle('password')}>Change password</button>
+      <button type="button" className="ghost danger" aria-expanded={open === 'delete'} onClick={() => toggle('delete')}>Delete account</button>
+    </div>
+    {error && <p className="alert" role="alert">{error}</p>}
+    {open === 'password' && <form className="form" onSubmit={changePassword}>
+      <label>Current password<input name="current" type="password" autoComplete="current-password" required/></label>
+      <label>New password<input name="next" type="password" autoComplete="new-password" required minLength={10}/><small className="help">At least 10 characters.</small></label>
+      <label>Confirm new password<input name="confirm" type="password" autoComplete="new-password" required/></label>
+      <button disabled={busy}>{busy ? 'Changing…' : 'Change password'}</button>
+    </form>}
+    {open === 'delete' && <form className="form danger-zone" onSubmit={deleteAccount}>
+      <p><strong>This permanently deletes your account, every saved document and image, and your saved API key.</strong> It cannot be undone, and the recovery code will stop working.</p>
+      <label>Current password<input name="current" type="password" autoComplete="current-password" required/></label>
+      <label className="check"><input type="checkbox" required/> <span>Yes, delete my account and all my documents.</span></label>
+      <button className="delete" disabled={busy}>{busy ? 'Deleting…' : 'Delete my account'}</button>
+    </form>}
+  </section>;
 }
 
 // undefined = still checking, null = signed out. The encryption key stays in this browser until sign-out so a reload doesn't ask for the password.

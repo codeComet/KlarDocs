@@ -38,6 +38,12 @@ KlarDocs helps international students in Linz understand Austrian paperwork and 
 - Evidence can cover title, issuer, dates, and the original checklist section (`required_documents`). Date boxes should include repeated occurrences such as validity stamps.
 - Box positions come from OCR, so they are pixel-accurate when OCR reads the text. Text OCR misses (e.g. light text on coloured headers, handwriting, dates written as words like “14. April 2027”) gets no box.
 
+### Account (Settings → Account)
+
+- Change password: asks for the current password. The browser re-wraps the same data key under the new password, so documents and the recovery code stay valid. Every other device is signed out.
+- Delete account: asks for the current password and an explicit checkbox. Erases the user record, every document, every image and the saved settings (API key), then signs out. The username becomes free again.
+- Sessions carry a per-account `sid` stored in the user record. A password change or reset rotates it, and deletion removes it, so old cookies stop working immediately (also on a re-registered username).
+
 ### Built-in samples
 
 Five fictional sample records cover residence permit, insurance, enrolment, Meldezettel, and rental contract. Sample buttons open the same review screen; “Load all 5 samples” adds samples while keeping user-saved documents. Samples work without an AI key.
@@ -119,7 +125,7 @@ Open the local URL printed by Vite (default `http://127.0.0.1:5173/`). Restart V
 - Live vision requires network access, a valid key, and model availability.
 - Vision summaries and classifications can be wrong. Users must review details before saving.
 - Highlights only appear where OCR finds the matching text; a checklist box needs both its heading and last item found.
-- Losing both the password and the recovery code makes the documents unrecoverable by design. In-app password change, recovery-code regeneration and account deletion are not built yet. Existing sessions stay valid for up to 7 days after a password reset.
+- Losing both the password and the recovery code makes the documents unrecoverable by design. Recovery-code regeneration is not built yet.
 - If an upload fails, the app shows an error and keeps the review open instead of losing the record.
 - Sample previews are rendered HTML, not original scans.
 - No formal accessibility audit or external security audit. Deployed on Vercel at https://klardocs-omega.vercel.app.

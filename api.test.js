@@ -11,7 +11,8 @@ const run = ([cmd, k, ...a]) => {
   switch (cmd) {
     case 'SET': if (a[1] === 'NX' && store.has(k)) return null; store.set(k, a[0]); return 'OK';
     case 'GET': return store.get(k) ?? null;
-    case 'DEL': return +store.delete(k);
+    case 'DEL': return [k, ...a].filter(x => store.delete(x)).length;
+    case 'HKEYS': return [...h().keys()];
     case 'INCR': store.set(k, String(+(store.get(k) ?? 0) + 1)); return +store.get(k);
     case 'EXPIRE': return 1;
     case 'HSET': { const m = h(); m.set(a[0], a[1]); store.set(k, m); return 1; }
@@ -97,4 +98,34 @@ test('recovery code resets the password and keeps the wrapped key', async () => 
   const login = await post({mode: 'login', auth: NEW});
   assert.equal(login.body.wrapped, NW);
   assert.equal((await post({mode: 'recover', rauth: R})).body.rwrapped, RW, 'recovery code keeps working');
+});
+
+const post = (body, opts = {}) => call(session, {method: 'POST', ...opts, body});
+
+test('change password needs the current one and signs out other devices', async () => {
+  const laptop = (await signup('erin', A, '5.5.5.5')).cookie;
+  const phone = (await post({mode: 'login', user: 'erin', auth: A}, {ip: '5.5.5.6'})).cookie;
+  const NEW = 'e'.repeat(64), NW = 'E'.repeat(60);
+  assert.equal((await post({mode: 'change', auth: A, newAuth: NEW, wrapped: NW})).status, 401, 'needs a session');
+  assert.equal((await post({mode: 'change', auth: B, newAuth: NEW, wrapped: NW}, {cookie: laptop})).status, 403);
+  const ch = await post({mode: 'change', auth: A, newAuth: NEW, wrapped: NW}, {cookie: laptop});
+  assert.equal(ch.status, 200);
+  assert.equal((await call(docs, {cookie: phone})).status, 401, 'other device signed out');
+  assert.equal((await call(docs, {cookie: laptop})).status, 401, 'old cookie on this device replaced');
+  assert.equal((await call(docs, {cookie: ch.cookie})).status, 200);
+  assert.equal((await post({mode: 'login', user: 'erin', auth: A}, {ip: '5.5.5.7'})).status, 401);
+  assert.equal((await post({mode: 'login', user: 'erin', auth: NEW}, {ip: '5.5.5.7'})).body.wrapped, NW);
+});
+
+test('delete account erases everything and old cookies cannot reach a reused username', async () => {
+  const c = (await signup('finn', A, '6.6.6.6')).cookie;
+  await call(docs, {method: 'PUT', cookie: c, body: {id: '7', data: 'Q0lQSEVS', image: 'SU1H'}});
+  assert.equal((await post({mode: 'delete', auth: B}, {cookie: c})).status, 403);
+  assert.equal((await post({mode: 'delete', auth: A})).status, 401);
+  assert.equal((await post({mode: 'delete', auth: A}, {cookie: c})).status, 200);
+  assert.ok(![...store.keys()].some(k => /finn/.test(k) && !k.startsWith('rl:')), 'no user, docs or image keys left');
+  assert.equal((await call(docs, {cookie: c})).status, 401);
+  assert.equal((await post({mode: 'login', user: 'finn', auth: A}, {ip: '6.6.6.7'})).status, 401);
+  await signup('finn', B, '6.6.6.8');
+  assert.equal((await call(docs, {cookie: c})).status, 401, 'deleted account cookie must not open the new account');
 });

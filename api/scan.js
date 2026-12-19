@@ -7,7 +7,7 @@ export const config = {maxDuration: 90};
 export default async function handler(req, res) {
   try {
     if (req.method !== 'POST') return send(res, 405, {error: 'Use POST /api/scan'});
-    const user = sessionUser(req);
+    const {user} = await sessionUser(req) ?? {};
     if (!user) return send(res, 401, {error: 'Please sign in again.'});
     if (await limited(req, 'scan', 60, 3600, user)) return send(res, 429, {error: 'Scan limit reached (60 per hour). Try again later.'});
     send(res, 200, await scanDocument(await readJson(req, 4_000_000)));
