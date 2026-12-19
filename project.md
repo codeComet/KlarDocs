@@ -9,8 +9,9 @@ KlarDocs helps international students in Linz understand Austrian paperwork and 
 - Primary user: international student at JKU Linz.
 - Interface language: English. German titles stay visible as reference.
 - Multi-user: open sign-up with username + password. No authority submissions, payments, or chat assistant.
-- End-to-end encryption: documents, source images and settings (including the user's AI key) are encrypted client-side with a random AES-GCM data key; the server stores only ciphertext. The data key is wrapped twice: by a key derived from the password and by one derived from a recovery code (PBKDF2-SHA256, 600k rounds, salt = username; each derivation also yields an auth key the server stores only as a scrypt hash).
-- Forgot password: sign-up shows a one-time recovery code (20 chars, about 100 bits, copy/download, must confirm it was saved). "Forgot password?" asks for username, code and new password. The browser unwraps the data key with the code and re-wraps it under the new password, so documents survive. Password and code both lost means the data is unrecoverable by design.
+- Accounts: username + email (one account per email, stored in plain text for verification and resets). Sign-up sends a confirmation link (24 h); unconfirmed accounts and their email claim expire after 24 h and cannot sign in.
+- Encryption: documents, source images and settings (including the user's AI key) are encrypted client-side with a random AES-GCM data key. The data key is wrapped by a key derived from the password (PBKDF2-SHA256, 600k rounds, salt = username; the derivation also yields an auth key the server stores only as a scrypt hash). A second copy is sealed on the server with `ESCROW_SECRET` (AES-256-GCM) for email resets, so the operator could technically decrypt data; `public/privacy.html` discloses this.
+- Forgot password: the user enters their email and gets a 1 h single-use link (`/?reset=token`). The page fetches the escrowed data key, re-wraps it under the new password, and signs in. Documents survive, and other devices are signed out. The answer is the same whether or not the email exists.
 - Bring your own key: each user picks OpenAI, Google Gemini or Anthropic Claude in Settings and pastes their own key (help text links to each provider's key page). Uploaded images and the key pass through `/api/scan` to the provider and OCR, and are never stored or logged.
 
 ## Main flows
@@ -40,8 +41,8 @@ KlarDocs helps international students in Linz understand Austrian paperwork and 
 
 ### Account (Settings → Account)
 
-- Change password: asks for the current password. The browser re-wraps the same data key under the new password, so documents and the recovery code stay valid. Every other device is signed out.
-- Delete account: asks for the current password and an explicit checkbox. Erases the user record, every document, every image and the saved settings (API key), then signs out. The username becomes free again.
+- Change password: asks for the current password. The browser re-wraps the same data key under the new password, so documents stay readable. Every other device is signed out.
+- Delete account: asks for the current password and an explicit checkbox. Erases the user record, email claim, every document, every image and the saved settings (API key), then signs out. The username and email become free again.
 - Sessions carry a per-account `sid` stored in the user record. A password change or reset rotates it, and deletion removes it, so old cookies stop working immediately (also on a re-registered username).
 
 ### Built-in samples
@@ -69,7 +70,7 @@ Saved document records include:
 - `evidence_boxes`: optional array of `{field,label,x,y,width,height}` with normalized 0–1000 coordinates.
 - Optional sample marker.
 
-Persistence: Upstash Redis. `user:<name>` holds scrypt hashes of the password and recovery auth keys and the data key wrapped by each; `docs:<name>` is a hash of id → ciphertext (id `settings` holds encrypted settings); `img:<name>:<id>` holds the encrypted source image. Limits: 500 documents, 100 KB per record, 3 MB per image. The browser keeps the encryption key in `localStorage.kd_key` until sign-out so reloads don't ask for the password. Rate limits: 5 sign-ups/hour and 20 logins/15 min per IP, 50 logins/hour per user, 10 recovery attempts/hour per IP and per user, 60 scans/hour per user.
+Persistence: Upstash Redis. `user:<name>` holds email, verified flag, the scrypt hash of the auth key, the password-wrapped data key, the escrowed data key and the session id; `email:<address>` → username; `token:verify|reset:<sha256>` → username (24 h / 1 h); `docs:<name>` is a hash of id → ciphertext (id `settings` holds encrypted settings); `img:<name>:<id>` holds the encrypted source image. Limits: 500 documents, 100 KB per record, 3 MB per image. The browser keeps the encryption key in `localStorage.kd_key` until sign-out so reloads don't ask for the password. Rate limits: 5 sign-ups/hour and 20 logins/15 min per IP, 50 logins/hour per user, 10 reset requests/hour per IP and 3 per email, 30 link uses/hour per IP, 3 confirmation resends/hour per user, 60 scans/hour per user.
 
 ## Dashboard behavior
 
@@ -106,7 +107,8 @@ Persistence: Upstash Redis. `user:<name>` holds scrypt hashes of the password an
 - `evidence.js`: matches extracted dates/text to OCR positions to build evidence boxes.
 - `index.html`: client entry point.
 - `vault.js`: browser-side key derivation and AES-GCM encryption (tested by `vault.test.js`).
-- `auth.js`, `db.js`: accounts, signed session cookie, rate limits, Upstash REST client.
+- `auth.js`, `db.js`, `mail.js`: accounts, email tokens, key escrow, signed session cookie, rate limits, Upstash REST client, Resend mailer.
+- `public/privacy.html`: privacy policy (fill in operator name, address and contact).
 - `api/session.js`, `api/docs.js`, `api/scan.js`: endpoints (tested by `api.test.js` against an in-memory Redis).
 - `.env.example`: env template (`AUTH_SECRET`, Upstash URL/token). `.env` is ignored by Git.
 
@@ -125,7 +127,7 @@ Open the local URL printed by Vite (default `http://127.0.0.1:5173/`). Restart V
 - Live vision requires network access, a valid key, and model availability.
 - Vision summaries and classifications can be wrong. Users must review details before saving.
 - Highlights only appear where OCR finds the matching text; a checklist box needs both its heading and last item found.
-- Losing both the password and the recovery code makes the documents unrecoverable by design. Recovery-code regeneration is not built yet.
+- Changing the account email is not built yet. Emails only reach other people once `EMAIL_FROM` uses a domain verified in Resend.
 - If an upload fails, the app shows an error and keeps the review open instead of losing the record.
 - Sample previews are rendered HTML, not original scans.
 - No formal accessibility audit or external security audit. Deployed on Vercel at https://klardocs-omega.vercel.app.

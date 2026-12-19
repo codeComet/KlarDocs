@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · KlarDocs</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<style>
+  body { margin: 0; background: #f4f3fa; color: #1f1d38; font: 16px/1.6 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 22px 80px; }
+  article { background: #fff; border-radius: 18px; padding: 32px; box-shadow: 0 1px 2px #1f1d380d, 0 8px 24px #1f1d3812; }
+  h1 { margin: 0 0 4px; letter-spacing: -.02em; } h2 { margin: 32px 0 8px; font-size: 20px; }
+  a { color: #3d3672; font-weight: 600; } .muted { color: #6b6984; } li { margin: 4px 0; }
+  .todo { background: #fcefc9; color: #8a5a00; padding: 2px 6px; border-radius: 6px; }
+</style>
+</head>
+<body>
+<main>
+<p><a href="/">← Back to KlarDocs</a></p>
+<article>
+<h1>Privacy policy</h1>
+<p class="muted">Last updated: 19 December 2026</p>
+
+<p>KlarDocs helps you understand and keep track of your Austrian paperwork. This page explains what we store, why, who else handles it, and how you can delete it.</p>
+
+<h2>Who is responsible</h2>
+<p>KlarDocs is operated by <span class="todo">[operator name and address]</span>. Contact for privacy questions: <span class="todo">[privacy contact email]</span>.</p>
+
+<h2>What we store</h2>
+<ul>
+  <li><strong>Username and email address.</strong> Used to sign in, to confirm your account, to send password reset links, and to allow only one account per email. We do not send newsletters or marketing.</li>
+  <li><strong>A hash of your login key.</strong> Your password never leaves your browser. The browser derives a login key from it, and we store only a salted hash (scrypt) of that key.</li>
+  <li><strong>Your documents, scanned images and settings, encrypted.</strong> Each account has its own random encryption key. Your browser encrypts documents, images and settings (including your AI provider API key) with it before uploading, so our database holds only encrypted data.</li>
+  <li><strong>A server-side copy of your encryption key, itself encrypted with a separate server secret.</strong> This is what makes "Forgot password?" work without losing your documents. It also means that KlarDocs could technically decrypt your documents. We use this copy only to restore your access after you complete an email password reset. We never use it to read, analyse or share your documents.</li>
+  <li><strong>Short-lived security counters.</strong> Your IP address or username is counted for up to 1 hour to limit sign-in, sign-up and scan attempts (brute-force protection), then deleted automatically.</li>
+</ul>
+
+<h2>When you scan a document</h2>
+<p>The photo and your API key are sent over an encrypted connection to our server. From there the photo goes to the AI provider you chose in Settings (OpenAI, Google or Anthropic), using <em>your</em> API key and account with that provider. We also run text recognition (OCR) on our server to place the highlight boxes. Neither the photo nor your key is stored or logged on our server during a scan. Your AI provider processes the image under its own terms and privacy policy.</p>
+
+<h2>Service providers</h2>
+<ul>
+  <li><strong>Vercel</strong> hosts the app and its server functions.</li>
+  <li><strong>Upstash</strong> hosts the database (accounts and encrypted documents).</li>
+  <li><strong>Resend</strong> sends confirmation and password reset emails (your email address and the email content).</li>
+  <li><strong>Your chosen AI provider</strong> (OpenAI, Google or Anthropic) reads the documents you scan.</li>
+</ul>
+
+<h2>Legal basis</h2>
+<p>We process this data to provide the service you signed up for (Art. 6(1)(b) GDPR) and to keep it secure (Art. 6(1)(f) GDPR).</p>
+
+<h2>How long we keep it</h2>
+<ul>
+  <li>Accounts that never confirm their email are deleted automatically after 24 hours.</li>
+  <li>Everything else is kept until you delete your account.</li>
+  <li>Email links expire after 24 hours (confirmation) or 1 hour (password reset).</li>
+</ul>
+
+<h2>Your rights</h2>
+<p>You can delete your account and all of your data at any time under <strong>Settings → Account → Delete account</strong>. This erases your account record, email address, every document and image, and your saved API key immediately. You can also ask us for access, correction or deletion, or object to processing, using the contact above. You have the right to complain to a data protection authority; in Austria that is the <a href="https://www.dsb.gv.at/" target="_blank" rel="noreferrer">Datenschutzbehörde</a>.</p>
+
+<h2>Cookies and browser storage</h2>
+<p>We set one strictly necessary cookie (<code>kd_session</code>) to keep you signed in for up to 7 days. Your browser also stores your encryption key locally until you sign out, so you don't need to type your password on every visit. Sign out on shared computers. We use no analytics or advertising cookies.</p>
+
+<h2>Changes</h2>
+<p>If we change how we handle your data, we will update this page and the date above.</p>
+</article>
+</main>
+</body>
+</html>

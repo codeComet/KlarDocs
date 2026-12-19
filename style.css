@@ -224,7 +224,6 @@ button.signout:hover { background: #ffffff1a; }
 button.link.inline { display: inline; min-height: 0; padding: 0; }
 .help a { color: var(--plum-2); font-weight: 600; }
 .login h2 { margin: 0; font-size: 20px; }
-.recovery-code { display: block; padding: 16px; border-radius: 10px; background: var(--plum-soft); font: 600 20px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; text-align: center; word-break: break-all; user-select: all; }
 
 /* Account settings */
 .account { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); }
@@ -234,3 +233,4 @@ button.link.inline { display: inline; min-height: 0; padding: 0; }
 .danger-zone p { margin: 0; font-size: 14px; color: var(--red); }
 button.delete { background: var(--red); border-color: var(--red); }
 button.delete:hover { background: #962812; }
+.notice a { color: var(--gold); }

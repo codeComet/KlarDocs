@@ -34,13 +34,5 @@ export async function decrypt(key, cipher) {
   return JSON.parse(dec.decode(await crypto.subtle.decrypt({name: 'AES-GCM', iv: bytes.subarray(0, 12)}, await aes(key), bytes.subarray(12))));
 }
 
-// Documents are encrypted with a random data key. It is stored twice, wrapped by the password key and by the
-// recovery-code key, so a forgotten password can be replaced with the recovery code without losing documents.
+// Documents are encrypted with a random data key, wrapped by the password key (and escrowed on the server for email resets).
 export const randomKey = () => toB64(crypto.getRandomValues(new Uint8Array(32)));
-
-const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTVWXYZ0123456789'; // 32 symbols, no I/L/O/U look-alikes
-export function recoveryCode() {
-  const chars = [...crypto.getRandomValues(new Uint8Array(20))].map(b => CODE_ALPHABET[b % 32]).join(''); // 100 bits
-  return chars.match(/.{5}/g).join('-');
-}
-export const normalizeCode = c => String(c ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');

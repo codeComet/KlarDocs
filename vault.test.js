@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {deriveKeys, encrypt, decrypt, randomKey, recoveryCode, normalizeCode} from './vault.js';
+import {deriveKeys, encrypt, decrypt, randomKey} from './vault.js';
 
 test('keys are deterministic per user+password and separate auth from encryption', async () => {
   const a = await deriveKeys(' Alice ', 'correct horse');
@@ -22,18 +22,10 @@ test('encrypt round-trips and fails with the wrong key', async () => {
   await assert.rejects(decrypt(other, c));
 });
 
-test('recovery codes and data keys', async () => {
-  const code = recoveryCode();
-  assert.match(code, /^[A-HJKMNP-TV-Z0-9]{5}(-[A-HJKMNP-TV-Z0-9]{5}){3}$/);
-  assert.notEqual(recoveryCode(), code);
-  assert.equal(normalizeCode(' ' + code.toLowerCase().replace(/-/g, ' ') + ' '), code.replace(/-/g, ''));
-  // Full wrap/unwrap: data key under password and recovery code, then re-wrap under a new password.
+test('data key re-wraps under a new password', async () => {
   const dek = randomKey();
-  const pw = await deriveKeys('dora', 'old-password'), rc = await deriveKeys('dora', normalizeCode(code));
-  const rwrapped = await encrypt(rc.key, dek);
+  assert.match(dek, /^[A-Za-z0-9+/]{43}=$/);
   const doc = await encrypt(dek, {title: 'Residence permit'});
   const fresh = await deriveKeys('dora', 'new-password');
-  const rewrapped = await encrypt(fresh.key, await decrypt(rc.key, rwrapped));
-  assert.deepEqual(await decrypt(await decrypt(fresh.key, rewrapped), doc), {title: 'Residence permit'});
-  await assert.rejects(decrypt(pw.key, rwrapped));
+  assert.deepEqual(await decrypt(await decrypt(fresh.key, await encrypt(fresh.key, dek)), doc), {title: 'Residence permit'});
 });

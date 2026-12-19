@@ -1,0 +1,16 @@
+// Sends through Resend's REST API (no client library). EMAIL_FROM must be on a domain verified in Resend;
+// the default sandbox sender only delivers to the Resend account owner's address.
+export async function sendEmail(to, subject, text) {
+  const key = process.env.RESEND_API_KEY;
+  if (!key) throw Object.assign(new Error('Email is not configured on the server.'), {status: 503});
+  const res = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {authorization: `Bearer ${key}`, 'content-type': 'application/json'},
+    body: JSON.stringify({from: process.env.EMAIL_FROM || 'KlarDocs <onboarding@resend.dev>', to: [to], subject, text}),
+    signal: AbortSignal.timeout(10000)
+  }).catch(() => null);
+  if (!res?.ok) throw Object.assign(new Error('We could not send the email. Try again in a moment.'), {status: 502});
+}
+
+// Links point at a fixed origin, never at the request's Host header.
+export const appUrl = () => process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : 'http://localhost:5173');

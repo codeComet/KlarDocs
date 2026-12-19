@@ -11,12 +11,12 @@ KlarDocs helps international students in Austria make sense of German paperwork.
 - keeps everything on a dashboard with countdowns, and
 - lets you download a calendar reminder (`.ics`).
 
-## Your data stays yours
+## Your data
 
-- **End-to-end encrypted.** Your password never leaves the browser. It is turned (PBKDF2, 600k rounds) into a login key and a separate encryption key. Every document, scanned image and API key is encrypted with AES-GCM in your browser before it is uploaded, so the server stores only ciphertext it cannot read.
-- **Change password or delete your account** under Settings → Account. Both ask for your current password. Changing it signs out your other devices; deleting erases every document permanently.
-- **Your history follows you.** Sign in on any device and your documents are decrypted there.
-- **Forgot password? Use your recovery code.** At sign-up you get a one-time recovery code (copy or download it). On the sign-in page, "Forgot password?" takes the code and a new password, and your documents stay intact. Documents are encrypted with a random data key stored twice: wrapped by your password and wrapped by the recovery code. A reset re-wraps that key under the new password. Lose both the password and the code, and nobody, including the server, can decrypt the documents.
+- **Accounts:** a username plus an email (one account per email), confirmed by a link before first sign-in.
+- **Encrypted documents:** your password never leaves the browser. It is turned (PBKDF2, 600k rounds) into a login key, and documents, scanned images and your AI key are encrypted with AES-GCM in the browser before upload.
+- **Forgot password:** a reset link goes to your email. Your documents stay intact because the server keeps a copy of your encryption key, sealed with a separate server secret, and uses it only to finish a reset. This also means the operator could technically decrypt documents; the [privacy policy](public/privacy.html) says so plainly.
+- **Settings → Account:** change password (signs out other devices) or delete the account (erases everything, frees the email).
 - **Bring your own AI key.** Scanning uses your own OpenAI, Google Gemini or Anthropic Claude API key, which you add in Settings. Where to get one:
   - OpenAI: https://platform.openai.com/api-keys
   - Google Gemini (has a free tier): https://aistudio.google.com/apikey
@@ -48,6 +48,12 @@ npm test
 
 ## Deploy
 
-Deploys to Vercel as-is. The project needs `AUTH_SECRET` plus an Upstash Redis store connected to it (`KV_REST_API_URL`/`KV_REST_API_TOKEN`).
+Deploys to Vercel as-is. The project needs:
+
+- `AUTH_SECRET`, which signs session cookies.
+- `ESCROW_SECRET`, which seals the reset copy of each user's key. Never rotate it, or email resets break.
+- `APP_URL`, the public URL used in email links.
+- An Upstash Redis store (`KV_REST_API_URL`, `KV_REST_API_TOKEN`).
+- Resend (`RESEND_API_KEY`, plus `EMAIL_FROM` on a verified domain).
 
 See [project.md](project.md) for the full product and design spec.

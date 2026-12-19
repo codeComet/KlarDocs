@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {CATEGORIES, normalize, dueDate, daysUntil, tone, countdown, icsText} from './lib.js';
-import {deriveKeys, encrypt, decrypt, normalizeUser, randomKey, recoveryCode, normalizeCode} from './vault.js';
+import {deriveKeys, encrypt, decrypt, normalizeUser, randomKey} from './vault.js';
 import './style.css';
 
 const samples = [
@@ -152,7 +152,7 @@ function App({session, onSignOut}) {
     </header>
 
     <main className="wrap">
-      <p className="notice">End-to-end encrypted: documents are encrypted in your browser with your password before they are saved.</p>
+      <p className="notice">Documents are encrypted in your browser before they are saved. <a href="/privacy.html">Privacy policy</a></p>
       {msg && <p className="alert" role="alert">{msg}</p>}
 
       <div className="hero">
@@ -418,7 +418,7 @@ function Settings({settings, onSave, onClose, session, call, onSignOut}) {
         <input type="password" autoComplete="off" spellCheck="false" placeholder="Paste your key" required minLength={10} value={draft.keys[draft.provider] || ''} onChange={e => setDraft({...draft, keys: {...draft.keys, [draft.provider]: e.target.value.trim()}})}/>
         <small className="help">{p.hint} <a href={p.url} target="_blank" rel="noreferrer">Get a {p.name} key ↗</a></small>
       </label>
-      <p className="help">Your key is encrypted with your password before it is saved. It passes through KlarDocs only while a document is being read and is never stored there in readable form.</p>
+      <p className="help">Your key is encrypted in your browser before it is saved. It passes through KlarDocs only while a document is being read and is never logged.</p>
       <div className="modal-foot">
         <button type="button" className="ghost" onClick={onClose}>Cancel</button>
         <button disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
@@ -428,7 +428,7 @@ function Settings({settings, onSave, onClose, session, call, onSignOut}) {
   </Modal>;
 }
 
-// Password change re-wraps the same data key, so documents and the recovery code stay valid.
+// Password change re-wraps the same data key, so documents stay readable.
 function Account({session, call, onSignOut}) {
   const [open, setOpen] = useState(null); // 'password' | 'delete'
   const [busy, setBusy] = useState(false);
@@ -451,7 +451,7 @@ function Account({session, call, onSignOut}) {
     await call('/api/session', {method: 'POST', body: {mode: 'change', auth: current.auth, newAuth: fresh.auth, wrapped: await encrypt(fresh.key, session.key)}});
     form.reset();
     setOpen(null);
-    setDone('Password changed. You were signed out on your other devices. Your recovery code still works.');
+    setDone('Password changed. You were signed out on your other devices.');
   });
   const deleteAccount = run(async f => {
     const current = await deriveKeys(session.user, f.get('current'));
@@ -473,7 +473,7 @@ function Account({session, call, onSignOut}) {
       <button disabled={busy}>{busy ? 'Changing…' : 'Change password'}</button>
     </form>}
     {open === 'delete' && <form className="form danger-zone" onSubmit={deleteAccount}>
-      <p><strong>This permanently deletes your account, every saved document and image, and your saved API key.</strong> It cannot be undone, and the recovery code will stop working.</p>
+      <p><strong>This permanently deletes your account, every saved document and image, and your saved API key.</strong> It cannot be undone.</p>
       <label>Current password<input name="current" type="password" autoComplete="current-password" required/></label>
       <label className="check"><input type="checkbox" required/> <span>Yes, delete my account and all my documents.</span></label>
       <button className="delete" disabled={busy}>{busy ? 'Deleting…' : 'Delete my account'}</button>
@@ -484,6 +484,13 @@ function Account({session, call, onSignOut}) {
 // undefined = still checking, null = signed out. The encryption key stays in this browser until sign-out so a reload doesn't ask for the password.
 function Root() {
   const [session, setSession] = useState();
+  // Email links land on /?verify=… or /?reset=…; read them once and clean the address bar.
+  const [link, setLink] = useState(() => {
+    const p = new URLSearchParams(location.search);
+    const found = p.get('verify') ? {verify: p.get('verify')} : p.get('reset') ? {reset: p.get('reset')} : null;
+    if (found) history.replaceState(null, '', '/');
+    return found;
+  });
   useEffect(() => {
     let saved = null;
     try { saved = JSON.parse(localStorage.kd_key || 'null'); } catch {}
@@ -495,20 +502,18 @@ function Root() {
     setSession(null);
   };
   const signIn = s => {
+    setLink(null);
     localStorage.kd_key = JSON.stringify(s);
     setSession(s);
   };
   if (session === undefined) return null;
-  return session ? <App key={session.user} session={session} onSignOut={signOut}/> : <Login onLogin={signIn}/>;
+  return session && !link ? <App key={session.user} session={session} onSignOut={signOut}/> : <Login link={link} onLogin={signIn}/>;
 }
 
-async function signupFlow(user, pass) {
+async function signupFlow(user, email, pass) {
   const pw = await deriveKeys(user, pass);
-  const code = recoveryCode();
-  const rc = await deriveKeys(user, normalizeCode(code));
   const key = randomKey();
-  await api('/api/session', {method: 'POST', body: {mode: 'signup', user, auth: pw.auth, wrapped: await encrypt(pw.key, key), rauth: rc.auth, rwrapped: await encrypt(rc.key, key)}});
-  return {key, code};
+  return api('/api/session', {method: 'POST', body: {mode: 'signup', user, email, auth: pw.auth, wrapped: await encrypt(pw.key, key), escrow: key}});
 }
 
 async function loginFlow(user, pass) {
@@ -517,23 +522,29 @@ async function loginFlow(user, pass) {
   return {key: await decrypt(pw.key, wrapped)};
 }
 
-// Unwraps the data key with the recovery code, then re-wraps it under the new password. Documents stay as they are.
-async function recoverFlow(user, code, pass) {
-  const rc = await deriveKeys(user, normalizeCode(code));
-  const {rwrapped} = await api('/api/session', {method: 'POST', body: {mode: 'recover', user, rauth: rc.auth}});
-  const key = await decrypt(rc.key, rwrapped);
+// The server hands back the escrowed data key for a valid reset link; the browser re-wraps it under the new password.
+async function resetFlow(token, pass) {
+  const {user, key} = await api('/api/session', {method: 'POST', body: {mode: 'reset-key', token}});
   const pw = await deriveKeys(user, pass);
-  await api('/api/session', {method: 'POST', body: {mode: 'reset', user, rauth: rc.auth, auth: pw.auth, wrapped: await encrypt(pw.key, key)}});
-  return {key};
+  await api('/api/session', {method: 'POST', body: {mode: 'reset', token, auth: pw.auth, wrapped: await encrypt(pw.key, key)}});
+  return {user, key};
 }
 
-function Login({onLogin}) {
-  const [mode, setMode] = useState('login');
+function Login({link, onLogin}) {
+  const [mode, setMode] = useState(link?.reset ? 'reset' : 'login'); // login | signup | forgot | reset
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState(null); // {user, key, code} after sign-up, until the code is saved
-  const go = m => { setMode(m); setError(''); };
-  const newPassword = mode !== 'login';
+  const go = m => { setMode(m); setError(''); setNotice(''); };
+  const newPassword = mode === 'signup' || mode === 'reset';
+
+  useEffect(() => {
+    if (!link?.verify) return;
+    setBusy(true);
+    api('/api/session', {method: 'POST', body: {mode: 'verify', token: link.verify}})
+      .then(() => setNotice('Email confirmed. You can sign in now.'), e => setError(e.message))
+      .finally(() => setBusy(false));
+  }, []);
 
   const submit = async e => {
     e.preventDefault();
@@ -542,69 +553,56 @@ function Login({onLogin}) {
     const pass = f.get('pass');
     if (newPassword && pass.length < 10) return setError('Use at least 10 characters for your password.');
     if (newPassword && pass !== f.get('confirm')) return setError('The passwords do not match.');
-    if (mode === 'recover' && normalizeCode(f.get('code')).length !== 20) return setError('Recovery codes have 20 letters and numbers, like ABCDE-FGHJK-MNPQR-STVWX.');
     setBusy(true);
     setError('');
+    setNotice('');
     try {
-      if (mode === 'signup') setPending({user, ...await signupFlow(user, pass)});
-      else onLogin({user, ...(mode === 'login' ? await loginFlow(user, pass) : await recoverFlow(user, f.get('code'), pass))});
+      if (mode === 'signup') {
+        const {email} = await signupFlow(user, f.get('email'), pass);
+        e.target.reset();
+        setMode('login');
+        setNotice(`Almost done: we sent a confirmation link to ${email}. Open it, then sign in. (Check your spam folder too.)`);
+      } else if (mode === 'forgot') {
+        await api('/api/session', {method: 'POST', body: {mode: 'forgot', email: f.get('email')}});
+        setNotice('If an account uses that email, a reset link is on its way. It works for 1 hour.');
+      } else if (mode === 'reset') {
+        onLogin(await resetFlow(link.reset, pass));
+      } else {
+        onLogin({user, ...await loginFlow(user, pass)});
+      }
     } catch (err) {
-      setError(err.name === 'OperationError' ? 'Could not unlock your account with that password or code.' : err.message);
+      setError(err.name === 'OperationError' ? 'Could not unlock your account. Try again or reset your password.' : err.message);
     }
     setBusy(false);
   };
 
-  if (pending) return <RecoveryCode {...pending} onDone={() => onLogin({user: pending.user, key: pending.key})}/>;
-
+  const title = {forgot: 'Reset your password', reset: 'Choose a new password'}[mode];
   return <main className="login">
-    <form className="modal form" onSubmit={submit}>
+    <form className="modal form" onSubmit={submit} key={mode}>
       <h1><span className="logo" aria-hidden="true">K</span>KlarDocs</h1>
       <p className="muted">Your Austrian paperwork, deadlines and next steps — in English.</p>
-      {mode === 'recover' ? <div>
-        <h2>Reset your password</h2>
-        <p className="muted">Enter the recovery code you saved when you created your account. Your documents stay as they are.</p>
+      {title ? <div>
+        <h2>{title}</h2>
+        <p className="muted">{mode === 'forgot' ? 'Enter the email you signed up with and we’ll send you a reset link.' : 'Your documents stay exactly as they are.'}</p>
       </div> : <div className="chips" role="group" aria-label="Account">
         <button type="button" className="chip" aria-pressed={mode === 'login'} onClick={() => go('login')}>Sign in</button>
         <button type="button" className="chip" aria-pressed={mode === 'signup'} onClick={() => go('signup')}>Create account</button>
       </div>}
+      {notice && <p className="success" role="status">{notice}</p>}
       {error && <p className="alert" role="alert">{error}</p>}
-      <label>Username<input name="user" autoComplete="username" required pattern="[A-Za-z0-9._\-]{3,32}" title="3–32 letters, numbers, dots, dashes or underscores" autoFocus/></label>
-      {mode === 'recover' && <label>Recovery code<input name="code" autoComplete="off" spellCheck="false" required placeholder="XXXXX-XXXXX-XXXXX-XXXXX"/></label>}
-      <label>{mode === 'recover' ? 'New password' : 'Password'}<input name="pass" type="password" autoComplete={newPassword ? 'new-password' : 'current-password'} required minLength={newPassword ? 10 : undefined}/>
+      {(mode === 'login' || mode === 'signup') && <label>Username<input name="user" autoComplete="username" required pattern="[A-Za-z0-9._\-]{3,32}" title="3–32 letters, numbers, dots, dashes or underscores" autoFocus/></label>}
+      {(mode === 'signup' || mode === 'forgot') && <label>Email<input name="email" type="email" autoComplete="email" required maxLength={254} autoFocus={mode === 'forgot'}/>
+        {mode === 'signup' && <small className="help">For confirming your account and resetting your password. One account per email.</small>}
+      </label>}
+      {mode !== 'forgot' && <label>{mode === 'reset' ? 'New password' : 'Password'}<input name="pass" type="password" autoComplete={newPassword ? 'new-password' : 'current-password'} required minLength={newPassword ? 10 : undefined} autoFocus={mode === 'reset'}/>
         {newPassword && <small className="help">At least 10 characters.</small>}
-      </label>
+      </label>}
       {newPassword && <label>Confirm password<input name="confirm" type="password" autoComplete="new-password" required/></label>}
-      <button disabled={busy}>{busy ? 'Please wait…' : {login: 'Sign in', signup: 'Create account', recover: 'Reset password'}[mode]}</button>
-      {mode === 'login' && <button type="button" className="link" onClick={() => go('recover')}>Forgot password?</button>}
-      {mode === 'recover' && <>
-        <button type="button" className="link" onClick={() => go('login')}>Back to sign in</button>
-        <p className="help center">Lost the recovery code too? Then the documents can't be decrypted by anyone, including us. You can create a new account.</p>
-      </>}
-      {mode !== 'recover' && <p className="help center">Documents are encrypted in your browser. KlarDocs never sees your password or your documents in readable form.</p>}
-    </form>
-  </main>;
-}
-
-function RecoveryCode({user, code, onDone}) {
-  const [copied, setCopied] = useState(false);
-  const download = () => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([`KlarDocs recovery code\nUsername: ${user}\nRecovery code: ${code}\n\nUse it on the sign-in page under “Forgot password?”.\n`], {type: 'text/plain'}));
-    a.download = `klardocs-recovery-${user}.txt`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
-  return <main className="login">
-    <form className="modal form" onSubmit={e => { e.preventDefault(); onDone(); }}>
-      <h2>Save your recovery code</h2>
-      <p className="muted">If you forget your password, this code is the only way to get back into your account and your documents. It is shown only once.</p>
-      <output className="recovery-code" aria-label="Recovery code">{code}</output>
-      <div className="row">
-        <button type="button" className="secondary" onClick={() => navigator.clipboard.writeText(code).then(() => setCopied(true), () => {})}>{copied ? 'Copied ✓' : 'Copy code'}</button>
-        <button type="button" className="secondary" onClick={download}>Download as file</button>
-      </div>
-      <label className="check"><input type="checkbox" required/> <span>I saved my recovery code somewhere safe, like a password manager.</span></label>
-      <button>Continue to KlarDocs</button>
+      {mode === 'signup' && <label className="check"><input type="checkbox" required/> <span>I have read the <a href="/privacy.html" target="_blank">privacy policy</a>.</span></label>}
+      <button disabled={busy}>{busy ? 'Please wait…' : {login: 'Sign in', signup: 'Create account', forgot: 'Send reset link', reset: 'Save new password'}[mode]}</button>
+      {mode === 'login' && <button type="button" className="link" onClick={() => go('forgot')}>Forgot password?</button>}
+      {(mode === 'forgot' || mode === 'reset') && <button type="button" className="link" onClick={() => go('login')}>Back to sign in</button>}
+      <p className="help center">Documents are encrypted in your browser before they are stored. <a href="/privacy.html">Privacy policy</a></p>
     </form>
   </main>;
 }
